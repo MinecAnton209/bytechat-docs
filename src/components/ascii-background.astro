@@ -19,14 +19,15 @@
   const MIN_ALPHA = 0.13; // Ensures subtle background glyphs remain visible across the entire screen
   const MAX_ALPHA = 0.58; // Peak opacity for wave crests, lightning, splashes, and pointer effects
 
-  // Fixed GPU uniform array capacities
-  const MAX_SEGS = 32;
+  // Fixed GPU uniform array capacities (evaluated once per character cell, not per pixel)
+  const MAX_SEGS = 24;
   const MAX_CLICKS = 8;
-  const MAX_DROPS = 76;
-  const MAX_SPLASHES = 36;
+  const MAX_DROPS = 64;
+  const MAX_SPLASHES = 32;
 
-  // Accessibility check: respect OS-level reduced motion preference
+  // Accessibility & input capability checks
   const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const coarsePointerQuery = window.matchMedia('(pointer: coarse)');
 
   // Holds the teardown callback from the previous page instance (for Astro view transitions)
   let stop;
@@ -39,7 +40,7 @@
     const mount = canvas?.parentElement;
     if (!canvas || !mount) return;
 
-    // Prefer WebGL2 so the entire ASCII grid and all animations render on the GPU in 1 draw call;
+    // Prefer WebGL2 2-pass pipeline (cell-grid FBO simulation + zero-loop screen blit);
     // fall back gracefully to Canvas 2D on older devices
     let gl = canvas.getContext('webgl2', {
       alpha: true,
@@ -123,32 +124,41 @@
     const phaseC = Math.random() * Math.PI * 2;
     const phaseD = Math.random() * Math.PI * 2;
 
-    // WebGL2 object handles & cached uniform locations
-    let glProgram = null;
+    // WebGL2 object handles (Pass 1: Cell-Grid Simulation FBO, Pass 2: Full-Screen Glyph Blit)
+    let glSimProgram = null;
+    let glDrawProgram = null;
     let glVao = null;
     let glVbo = null;
     let glAtlasTex = null;
-    let uResLoc = null;
-    let uCellLoc = null;
-    let uGridSizeLoc = null;
-    let uTimeLoc = null;
-    let uFadeLoc = null;
-    let uDprLoc = null;
-    let uCurrentModeLoc = null;
-    let uTargetModeLoc = null;
-    let uBlendTLoc = null;
-    let uWindTiltLoc = null;
-    let uSeedsLoc = null;
-    let uSegCountLoc = null;
-    let uSegABLoc = null;
-    let uSegMetaLoc = null;
-    let uClickCountLoc = null;
-    let uClickPosLoc = null;
-    let uClickParamsLoc = null;
-    let uDropCountLoc = null;
-    let uDropsLoc = null;
-    let uSplashCountLoc = null;
-    let uSplashesLoc = null;
+    let glGridTex = null;
+    let glGridFbo = null;
+
+    // Pass 1 (Simulation) uniform locations
+    let uSimCellLoc = null;
+    let uSimGridSizeLoc = null;
+    let uSimTimeLoc = null;
+    let uSimDprLoc = null;
+    let uSimCurrentModeLoc = null;
+    let uSimTargetModeLoc = null;
+    let uSimBlendTLoc = null;
+    let uSimWindTiltLoc = null;
+    let uSimSeedsLoc = null;
+    let uSimSegCountLoc = null;
+    let uSimSegABLoc = null;
+    let uSimSegMetaLoc = null;
+    let uSimClickCountLoc = null;
+    let uSimClickPosLoc = null;
+    let uSimClickParamsLoc = null;
+    let uSimDropCountLoc = null;
+    let uSimDropsLoc = null;
+    let uSimSplashCountLoc = null;
+    let uSimSplashesLoc = null;
+
+    // Pass 2 (Screen Render) uniform locations
+    let uDrawResLoc = null;
+    let uDrawCellLoc = null;
+    let uDrawGridSizeLoc = null;
+    let uDrawFadeLoc = null;
 
     if (gl) {
       const vsSource = `#version 300 es
@@ -158,10 +168,9 @@
         }
       `;
 
-      // Full-GPU ASCII simulation & glyph renderer:
-      // Evaluates background modes, scene-specific cursor physics, and compact click effects
-      // directly on the GPU for native monitor refresh rate (120/165/240+ FPS)
-      const fsSource = `#version 300 es
+      // PASS 1 FRAGMENT SHADER: Runs ONCE per character cell (cols x rows),
+      // packs (glyphIndex | (glint << 4), glyphMode) into an RG8 render target
+      const simFsSource = `#version 300 es
         precision highp float;
         precision highp int;
 
@@ -170,15 +179,11 @@
         const int MAX_DROPS = ${MAX_DROPS};
         const int MAX_SPLASHES = ${MAX_SPLASHES};
         const float RAMP_LEN = ${RAMP_LEN}.0;
-        const float MODE_COUNT = ${MODE_COUNT}.0;
         const float PI = 3.14159265359;
 
-        uniform sampler2D uAtlas;
-        uniform vec2 uResolution;
         uniform vec2 uCellSize;
         uniform vec2 uGridSize;
         uniform float uTime;
-        uniform float uFade;
         uniform float uDpr;
         uniform int uCurrentMode;
         uniform int uTargetMode;
@@ -199,7 +204,7 @@
         uniform int uSplashCount;
         uniform vec4 uSplashes[MAX_SPLASHES];
 
-        out vec4 fragColor;
+        out vec4 fragCell;
 
         float hash12(vec2 p) {
           vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -325,7 +330,7 @@
           return vec3(energy, distort, glint);
         }
 
-        // Evaluates scene-specific cursor hover physics for mode "m"
+        // Evaluates scene-specific cursor hover physics for mode m
         vec4 evalCursor(int m, vec2 cell, vec2 center) {
           float energy = 0.0;
           float distort = 0.0;
@@ -350,7 +355,6 @@
             float d2Norm = dot(c, c) * meta.y;
 
             if (m == 0) {
-              // Waves cursor: concentric boat-wake ripples
               if (d2Norm < 1.35) {
                 float falloff = 1.0 - d2Norm * 0.74;
                 float core = falloff * falloff;
@@ -361,7 +365,6 @@
                 glint = max(glint, core * ripple * 0.78);
               }
             } else if (m == 1) {
-              // Rain cursor: invisible umbrella dome parting drops & glowing on top
               if (d2Norm < 1.15) {
                 if (d2Norm < 0.72) {
                   float shelter = (1.0 - d2Norm / 0.72) * min(1.0, meta.z);
@@ -380,7 +383,6 @@
                 distort += (1.0 - d2Norm * 0.87) * meta.w * 0.55;
               }
             } else if (m == 2) {
-              // Dots cursor: magnetic radar lens snapping to matrix nodes
               if (d2Norm < 1.25) {
                 float ringBand = max(0.0, 1.0 - abs(d2Norm - 0.42) * 3.1);
                 float innerCore = d2Norm < 0.3 ? (1.0 - d2Norm / 0.3) * 0.5 : 0.0;
@@ -395,7 +397,6 @@
                 }
               }
             } else if (m == 3) {
-              // Aurora cursor: shimmering vertical light pillars
               vec2 ac = vec2(c.x * 1.45, c.y * 0.48);
               float ad2 = dot(ac, ac) * meta.y;
               if (ad2 < 1.0) {
@@ -408,7 +409,6 @@
                 glint = max(glint, f2 * ray * 0.85);
               }
             } else {
-              // Vortex cursor: spinning spiral whirlpool pinwheel
               if (d2Norm < 1.2) {
                 float falloff = 1.0 - d2Norm * 0.83;
                 float f2 = falloff * falloff;
@@ -425,7 +425,7 @@
           return vec4(energy, distort, glint, rainShield);
         }
 
-        // Evaluates background scene 'm' at grid cell 'cell'
+        // Evaluates background scene m at grid cell
         vec2 sampleMode(int m, vec2 cell, float waveDistort, float rainShield) {
           float t1 = uTime * 1.35;
           float t2 = uTime * 0.98;
@@ -434,7 +434,6 @@
           float wy = cos(cell.y * 0.07 - t2 + uSeeds.y) * 0.55 + sin(cell.y * 0.033 + t3 + uSeeds.z) * 0.45;
 
           if (m == 0) {
-            // Mode 0: Multi-Scale Ocean Swells & Swirling Eddies
             float eddy = 0.5 + 0.5 * sin(cell.x * 0.024 + cos(cell.y * 0.036 - t3) * 1.7 + uSeeds.w)
                                    * cos(cell.y * 0.028 + t3 * 0.8 + uSeeds.x);
             float dxPhase = cell.x * 0.045;
@@ -454,14 +453,13 @@
           }
 
           if (m == 1) {
-            // Mode 1: Multi-Depth Rain with Wind Gusts & Wet Floor Splashes
             float rainEnergy = 0.0;
             float splashGlint = 0.0;
             float floorRow = uGridSize.y - 2.2;
 
             for (int i = 0; i < MAX_DROPS; i++) {
               if (i >= uDropCount) break;
-              vec4 dr = uDrops[i]; // x, y, len, amp
+              vec4 dr = uDrops[i];
               float dy = dr.y - cell.y;
               if (dy >= 0.0 && dy <= dr.z) {
                 float xAtRow = dr.x - dy * uWindTilt;
@@ -488,7 +486,7 @@
               float absDyFloor = abs(cell.y - floorRow);
               for (int i = 0; i < MAX_SPLASHES; i++) {
                 if (i >= uSplashCount) break;
-                vec4 sp = uSplashes[i]; // x, prog, power, 0
+                vec4 sp = uSplashes[i];
                 float p = sp.y;
                 float power = sp.z * (1.0 - p);
                 float absDx = abs(cell.x - sp.x);
@@ -528,7 +526,6 @@
           }
 
           if (m == 2) {
-            // Mode 2: Organic Constellation Clusters & Dual-Focus Interference Rings
             vec2 delta = vec2(cell.x - uGridSize.x * 0.5, (cell.y - uGridSize.y * 0.5) * 1.85);
             float distC = length(delta);
             float angleC = atan(delta.y, delta.x);
@@ -545,7 +542,6 @@
           }
 
           if (m == 3) {
-            // Mode 3: Multi-Tiered Undulating Aurora Curtains
             float ridgeCenter = uGridSize.y * (0.46 + 0.22 * sin(cell.x * 0.026 + t3 + uSeeds.x)
                                                     + 0.12 * cos(cell.x * 0.058 - t2 * 0.7 + uSeeds.z));
             float distBand = abs(cell.y - ridgeCenter) / max(1.0, uGridSize.y * 0.48);
@@ -562,7 +558,6 @@
             return vec2(0.14 + ribbon, glint);
           }
 
-          // Mode 4: Asymmetric Spiral Galaxy & Stardust Eddies
           vec2 delta = vec2(cell.x - uGridSize.x * 0.5, (cell.y - uGridSize.y * 0.5) * 1.85);
           float r = length(delta);
           float angle = atan(delta.y, delta.x);
@@ -578,14 +573,8 @@
         }
 
         void main() {
-          vec2 px = vec2(gl_FragCoord.x, uResolution.y - gl_FragCoord.y);
-          vec2 cellPos = px / uCellSize;
-          vec2 cell = floor(cellPos);
-
-          if (cell.x < 0.0 || cell.y < 0.0 || cell.x >= uGridSize.x || cell.y >= uGridSize.y) {
-            discard;
-          }
-
+          // Flip FBO Y so cell.y = 0 is the top row of the viewport
+          vec2 cell = vec2(floor(gl_FragCoord.x), uGridSize.y - 1.0 - floor(gl_FragCoord.y));
           vec2 cellCenter = (cell + 0.5) * uCellSize;
 
           // 1. Scene-specific click bursts
@@ -625,24 +614,73 @@
 
           float flicker = sin(cell.x * 1.67 + cell.y * 0.91 + uTime * 2.8) * 0.024;
           float v = baseDensity + clk.x + cursorEnergy + flicker;
-          if (v <= 0.04) discard;
+          if (v <= 0.04) {
+            fragCell = vec4(0.0, float(glyphMode) / 255.0, 0.0, 1.0);
+            return;
+          }
           v = min(v, 1.0);
 
           float shaped = v * (0.64 + 0.36 * v);
-          float idx = floor(shaped * RAMP_LEN);
-          if (idx <= 0.0) discard;
-          idx = min(idx, RAMP_LEN - 1.0);
+          int idx = int(floor(shaped * RAMP_LEN));
+          if (idx <= 0) {
+            fragCell = vec4(0.0, float(glyphMode) / 255.0, 0.0, 1.0);
+            return;
+          }
+          if (idx >= ${RAMP_LEN}) idx = ${RAMP_LEN - 1};
 
           float glint = clamp(baseGlint + cursorGlint * 0.8 + clk.z * 0.85, 0.0, 1.0);
+          int glintLevel = int(glint * 15.0);
+          int packed = idx | (glintLevel << 4);
+
+          fragCell = vec4(float(packed) / 255.0, float(glyphMode) / 255.0, 0.0, 1.0);
+        }
+      `;
+
+      // PASS 2 FRAGMENT SHADER: Ultra-fast per-pixel blit with ZERO loops or trig
+      const drawFsSource = `#version 300 es
+        precision highp float;
+        precision highp int;
+
+        const float RAMP_LEN = ${RAMP_LEN}.0;
+        const float MODE_COUNT = ${MODE_COUNT}.0;
+
+        uniform sampler2D uAtlas;
+        uniform sampler2D uGrid;
+        uniform vec2 uResolution;
+        uniform vec2 uCellSize;
+        uniform ivec2 uGridSize;
+        uniform float uFade;
+
+        out vec4 fragColor;
+
+        void main() {
+          vec2 px = vec2(gl_FragCoord.x, uResolution.y - gl_FragCoord.y);
+          vec2 cellPos = px / uCellSize;
+          ivec2 cell = ivec2(floor(cellPos));
+
+          if (cell.x < 0 || cell.y < 0 || cell.x >= uGridSize.x || cell.y >= uGridSize.y) {
+            discard;
+          }
+
+          // Sample precomputed cell state from Pass 1 FBO
+          ivec2 fboCoord = ivec2(cell.x, uGridSize.y - 1 - cell.y);
+          vec2 raw = texelFetch(uGrid, fboCoord, 0).rg;
+          int packed = int(raw.r * 255.0 + 0.5);
+          int idx = packed & 15;
+          if (idx <= 0) {
+            discard;
+          }
+          float glint = float(packed >> 4) / 15.0;
+          float modeRow = floor(raw.g * 255.0 + 0.5);
 
           vec2 localUv = fract(cellPos);
           vec2 atlasUv = vec2(
-            (idx + localUv.x) / RAMP_LEN,
-            (float(glyphMode) + localUv.y) / MODE_COUNT
+            (float(idx) + localUv.x) / RAMP_LEN,
+            (modeRow + localUv.y) / MODE_COUNT
           );
           vec4 c = texture(uAtlas, atlasUv);
 
-          float energy = max(0.0, (idx - 4.0) / (RAMP_LEN - 4.0));
+          float energy = max(0.0, (float(idx) - 4.0) / (RAMP_LEN - 4.0));
           float radial = 1.0 - length(localUv - 0.5) * 0.45;
           float boost = 1.0 + (energy * 0.30 + glint * 0.54) * radial;
           vec3 litColor = min(vec3(1.0), c.rgb * boost);
@@ -652,80 +690,107 @@
         }
       `;
 
-      const compile = (type, src) => {
-        const s = gl.createShader(type);
-        gl.shaderSource(s, src);
-        gl.compileShader(s);
-        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
-          gl.deleteShader(s);
-          return null;
-        }
-        return s;
-      };
+      const buildProgram = (vsSrc, fsSrc) => {
+        const compile = (type, src) => {
+          const s = gl.createShader(type);
+          gl.shaderSource(s, src);
+          gl.compileShader(s);
+          if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+            gl.deleteShader(s);
+            return null;
+          }
+          return s;
+        };
+        const vs = compile(gl.VERTEX_SHADER, vsSrc);
+        const fs = compile(gl.FRAGMENT_SHADER, fsSrc);
+        if (!vs || !fs) return null;
 
-      const vs = compile(gl.VERTEX_SHADER, vsSource);
-      const fs = compile(gl.FRAGMENT_SHADER, fsSource);
-      if (vs && fs) {
-        glProgram = gl.createProgram();
-        gl.attachShader(glProgram, vs);
-        gl.attachShader(glProgram, fs);
-        gl.linkProgram(glProgram);
+        const prog = gl.createProgram();
+        gl.attachShader(prog, vs);
+        gl.attachShader(prog, fs);
+        gl.bindAttribLocation(prog, 0, 'aPos');
+        gl.linkProgram(prog);
         gl.deleteShader(vs);
         gl.deleteShader(fs);
 
-        if (gl.getProgramParameter(glProgram, gl.LINK_STATUS)) {
-          gl.useProgram(glProgram);
-
-          glVao = gl.createVertexArray();
-          gl.bindVertexArray(glVao);
-          glVbo = gl.createBuffer();
-          gl.bindBuffer(gl.ARRAY_BUFFER, glVbo);
-          gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-
-          const aPosLoc = gl.getAttribLocation(glProgram, 'aPos');
-          gl.enableVertexAttribArray(aPosLoc);
-          gl.vertexAttribPointer(aPosLoc, 2, gl.FLOAT, false, 0, 0);
-
-          uResLoc = gl.getUniformLocation(glProgram, 'uResolution');
-          uCellLoc = gl.getUniformLocation(glProgram, 'uCellSize');
-          uGridSizeLoc = gl.getUniformLocation(glProgram, 'uGridSize');
-          uTimeLoc = gl.getUniformLocation(glProgram, 'uTime');
-          uFadeLoc = gl.getUniformLocation(glProgram, 'uFade');
-          uDprLoc = gl.getUniformLocation(glProgram, 'uDpr');
-          uCurrentModeLoc = gl.getUniformLocation(glProgram, 'uCurrentMode');
-          uTargetModeLoc = gl.getUniformLocation(glProgram, 'uTargetMode');
-          uBlendTLoc = gl.getUniformLocation(glProgram, 'uBlendT');
-          uWindTiltLoc = gl.getUniformLocation(glProgram, 'uWindTilt');
-          uSeedsLoc = gl.getUniformLocation(glProgram, 'uSeeds');
-          uSegCountLoc = gl.getUniformLocation(glProgram, 'uSegCount');
-          uSegABLoc = gl.getUniformLocation(glProgram, 'uSegAB');
-          uSegMetaLoc = gl.getUniformLocation(glProgram, 'uSegMeta');
-          uClickCountLoc = gl.getUniformLocation(glProgram, 'uClickCount');
-          uClickPosLoc = gl.getUniformLocation(glProgram, 'uClickPos');
-          uClickParamsLoc = gl.getUniformLocation(glProgram, 'uClickParams');
-          uDropCountLoc = gl.getUniformLocation(glProgram, 'uDropCount');
-          uDropsLoc = gl.getUniformLocation(glProgram, 'uDrops');
-          uSplashCountLoc = gl.getUniformLocation(glProgram, 'uSplashCount');
-          uSplashesLoc = gl.getUniformLocation(glProgram, 'uSplashes');
-
-          gl.uniform1i(gl.getUniformLocation(glProgram, 'uAtlas'), 0);
-          gl.uniform4f(uSeedsLoc, phaseA, phaseB, phaseC, phaseD);
-
-          glAtlasTex = gl.createTexture();
-          gl.activeTexture(gl.TEXTURE0);
-          gl.bindTexture(gl.TEXTURE_2D, glAtlasTex);
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-        } else {
-          gl.deleteProgram(glProgram);
-          glProgram = null;
+        if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+          gl.deleteProgram(prog);
+          return null;
         }
-      }
+        return prog;
+      };
 
-      // If WebGL2 shader compilation failed on an exotic driver, fall back to Canvas 2D
-      if (!glProgram) {
+      glSimProgram = buildProgram(vsSource, simFsSource);
+      glDrawProgram = buildProgram(vsSource, drawFsSource);
+
+      if (glSimProgram && glDrawProgram) {
+        glVao = gl.createVertexArray();
+        gl.bindVertexArray(glVao);
+        glVbo = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, glVbo);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(0);
+        gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+        // Cache Pass 1 (Simulation) uniform locations
+        gl.useProgram(glSimProgram);
+        uSimCellLoc = gl.getUniformLocation(glSimProgram, 'uCellSize');
+        uSimGridSizeLoc = gl.getUniformLocation(glSimProgram, 'uGridSize');
+        uSimTimeLoc = gl.getUniformLocation(glSimProgram, 'uTime');
+        uSimDprLoc = gl.getUniformLocation(glSimProgram, 'uDpr');
+        uSimCurrentModeLoc = gl.getUniformLocation(glSimProgram, 'uCurrentMode');
+        uSimTargetModeLoc = gl.getUniformLocation(glSimProgram, 'uTargetMode');
+        uSimBlendTLoc = gl.getUniformLocation(glSimProgram, 'uBlendT');
+        uSimWindTiltLoc = gl.getUniformLocation(glSimProgram, 'uWindTilt');
+        uSimSeedsLoc = gl.getUniformLocation(glSimProgram, 'uSeeds');
+        uSimSegCountLoc = gl.getUniformLocation(glSimProgram, 'uSegCount');
+        uSimSegABLoc = gl.getUniformLocation(glSimProgram, 'uSegAB');
+        uSimSegMetaLoc = gl.getUniformLocation(glSimProgram, 'uSegMeta');
+        uSimClickCountLoc = gl.getUniformLocation(glSimProgram, 'uClickCount');
+        uSimClickPosLoc = gl.getUniformLocation(glSimProgram, 'uClickPos');
+        uSimClickParamsLoc = gl.getUniformLocation(glSimProgram, 'uClickParams');
+        uSimDropCountLoc = gl.getUniformLocation(glSimProgram, 'uDropCount');
+        uSimDropsLoc = gl.getUniformLocation(glSimProgram, 'uDrops');
+        uSimSplashCountLoc = gl.getUniformLocation(glSimProgram, 'uSplashCount');
+        uSimSplashesLoc = gl.getUniformLocation(glSimProgram, 'uSplashes');
+        gl.uniform4f(uSimSeedsLoc, phaseA, phaseB, phaseC, phaseD);
+
+        // Cache Pass 2 (Draw) uniform locations
+        gl.useProgram(glDrawProgram);
+        uDrawResLoc = gl.getUniformLocation(glDrawProgram, 'uResolution');
+        uDrawCellLoc = gl.getUniformLocation(glDrawProgram, 'uCellSize');
+        uDrawGridSizeLoc = gl.getUniformLocation(glDrawProgram, 'uGridSize');
+        uDrawFadeLoc = gl.getUniformLocation(glDrawProgram, 'uFade');
+        gl.uniform1i(gl.getUniformLocation(glDrawProgram, 'uAtlas'), 0);
+        gl.uniform1i(gl.getUniformLocation(glDrawProgram, 'uGrid'), 1);
+
+        // Texture unit 0: pre-rendered 2D glyph atlas
+        glAtlasTex = gl.createTexture();
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, glAtlasTex);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+        // Texture unit 1: offscreen RG8 cell-grid render target
+        glGridTex = gl.createTexture();
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, glGridTex);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+        glGridFbo = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, glGridFbo);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, glGridTex, 0);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      } else {
+        if (glSimProgram) gl.deleteProgram(glSimProgram);
+        if (glDrawProgram) gl.deleteProgram(glDrawProgram);
+        glSimProgram = null;
+        glDrawProgram = null;
         gl = null;
         ctx2d = canvas.getContext('2d');
         if (!ctx2d) return;
@@ -756,7 +821,6 @@
       atlasCtx.textAlign = 'center';
       atlasCtx.fillStyle = color;
 
-      // Render each mode's custom character palette into its own row with strict cell clipping
       for (let m = 0; m < MODE_COUNT; m++) {
         const modeRamp = MODE_RAMPS[m];
         const rowY = m * cellH;
@@ -797,7 +861,6 @@
     let splashCursor = 0;
     let currentWindTilt = 0.15;
 
-    // Spawns a floor splash ripple + upward droplets at column x
     const spawnSplash = (x, now, power) => {
       const idx = splashCursor;
       splashCursor = (splashCursor + 1) % MAX_SPLASHES;
@@ -807,7 +870,6 @@
       splashPower[idx] = power;
     };
 
-    // Assigns varied depth-layer properties (foreground heavy, midground, background mist)
     const resetDrop = (i, randomY) => {
       const tier = i % 10;
       dropX[i] = Math.random() * cols;
@@ -830,7 +892,7 @@
 
     const initRainPool = () => {
       if (!cols || !rows) return;
-      activeDropCount = Math.min(MAX_DROPS, Math.max(32, (cols * 0.45) | 0));
+      activeDropCount = Math.min(MAX_DROPS, Math.max(28, (cols * 0.45) | 0));
       for (let i = 0; i < activeDropCount; i++) {
         resetDrop(i, true);
       }
@@ -865,7 +927,6 @@
     };
     window.addEventListener('scroll', updateRect, { passive: true, signal });
 
-    // Convert viewport pointer coordinates into internal canvas buffer pixel space
     const toCanvasPoint = (event) => {
       const rect = cachedRect;
       if (!rect.width || !rect.height) return null;
@@ -892,7 +953,6 @@
     clickBorn.fill(-100);
     let clickCursor = 0;
 
-    // Spawns a compact, randomized, mode-specific click burst at canvas coordinates (x, y)
     const triggerClickEffect = (x, y, now) => {
       const idx = clickCursor;
       clickCursor = (clickCursor + 1) % MAX_CLICKS;
@@ -905,15 +965,13 @@
       clickSeed[idx] = Math.random() * Math.PI * 2;
 
       if (mode === 0) {
-        // Waves: compact elliptical 3-crest wave packet
         clickDur[idx] = 1.25;
-        clickParamA[idx] = 0.72 + Math.random() * 0.56; // Aspect ratio
-        clickParamB[idx] = 2.8 + Math.random() * 1.4; // Wave crest spacing
+        clickParamA[idx] = 0.72 + Math.random() * 0.56;
+        clickParamB[idx] = 2.8 + Math.random() * 1.4;
       } else if (mode === 1) {
-        // Rain: compact localized lightning strike + 3 floor splashes below
         clickDur[idx] = 0.42;
-        clickParamA[idx] = (Math.random() - 0.5) * 44 * dpr; // Top entry offset
-        clickParamB[idx] = 0.8 + Math.random() * 0.4; // Intensity
+        clickParamA[idx] = (Math.random() - 0.5) * 44 * dpr;
+        clickParamB[idx] = 0.8 + Math.random() * 0.4;
         if (cellW > 0) {
           const col = x / cellW;
           for (let s = -1; s <= 1; s++) {
@@ -921,20 +979,17 @@
           }
         }
       } else if (mode === 2) {
-        // Dots: compact rotating starburst
         clickDur[idx] = 1.15;
-        clickParamA[idx] = 105 * dpr + Math.random() * 25 * dpr; // Max radius (~105..130px)
-        clickParamB[idx] = Math.random() < 0.5 ? 1 : -1; // Spin direction
+        clickParamA[idx] = 105 * dpr + Math.random() * 25 * dpr;
+        clickParamB[idx] = Math.random() < 0.5 ? 1 : -1;
       } else if (mode === 3) {
-        // Aurora: compact vertical curtain burst
         clickDur[idx] = 1.2;
-        clickParamA[idx] = 78 * dpr + Math.random() * 34 * dpr; // Vertical half-height
-        clickParamB[idx] = 68 * dpr + Math.random() * 28 * dpr; // Horizontal half-spread
+        clickParamA[idx] = 78 * dpr + Math.random() * 34 * dpr;
+        clickParamB[idx] = 68 * dpr + Math.random() * 28 * dpr;
       } else {
-        // Vortex: compact local whirlpool singularity
         clickDur[idx] = 1.15;
-        clickParamA[idx] = Math.random() < 0.5 ? 1 : -1; // Spin handedness
-        clickParamB[idx] = 82 * dpr + Math.random() * 28 * dpr; // Radius (~82..110px)
+        clickParamA[idx] = Math.random() < 0.5 ? 1 : -1;
+        clickParamB[idx] = 82 * dpr + Math.random() * 28 * dpr;
       }
     };
 
@@ -1025,7 +1080,8 @@
           return;
         }
 
-        if (dist >= 3 * dpr) {
+        const minStep = (isTouch ? 5.5 : 3.5) * dpr;
+        if (dist >= minStep) {
           const dt = Math.max(0.004, now - last.born);
           const speed = Math.min(2.5, (dist / dpr) / (dt * 900));
           nodes.push({ x: pt.x, y: pt.y, born: now, speed, breakBefore: false });
@@ -1080,7 +1136,6 @@
       const dt = Math.min(0.05, Math.max(0.001, time - lastFrameTime));
       lastFrameTime = time;
 
-      // Smooth fade-in on initial load
       const fadeIn = Math.min(1, (time - bootTime) * 2.2);
 
       // Handle automatic smooth crossfading between visual modes
@@ -1096,14 +1151,13 @@
       const blendT = modeBlend * modeBlend * (3 - 2 * modeBlend);
       const isBlending = blendT < 0.999 && currentMode !== targetMode;
 
-      // Advance raindrop & wind-gust physics whenever rain mode is active or crossfading
       const rainActive = targetMode === 1 || (isBlending && currentMode === 1);
       if (rainActive) {
         currentWindTilt = 0.15 + Math.sin(time * 0.42 + phaseC) * 0.09;
         stepRain(dt, time);
       }
 
-      // Frame-rate-independent exponential pointer smoothing (silky at 60Hz, 165Hz, 240Hz+)
+      // Frame-rate-independent exponential pointer smoothing
       if (targetPointer && smoothPointer) {
         const prevX = smoothPointer.x;
         const prevY = smoothPointer.y;
@@ -1124,7 +1178,7 @@
       }
 
       // Pack active pointer trail segments into uniform buffers
-      while (nodes.length > 0 && time - nodes[0].born > 0.6) {
+      while (nodes.length > 0 && time - nodes[0].born > 0.58) {
         nodes.shift();
       }
 
@@ -1134,7 +1188,7 @@
       for (let i = 0; i < nodes.length && segCount < MAX_SEGS - 1; i++) {
         const b = nodes[i];
         const age = time - b.born;
-        const life = Math.max(0, 1 - age / 0.6);
+        const life = Math.max(0, 1 - age / 0.58);
         const radius = baseTrailR * (0.55 + life * 0.55);
 
         if (i === 0 || b.breakBefore) {
@@ -1209,25 +1263,28 @@
         clickCount++;
       }
 
-      // Upload lightweight uniform arrays and execute single full-screen GPU draw call
-      gl.uniform1f(uTimeLoc, time);
-      gl.uniform1f(uFadeLoc, fadeIn);
-      gl.uniform1f(uDprLoc, dpr);
-      gl.uniform1i(uCurrentModeLoc, currentMode);
-      gl.uniform1i(uTargetModeLoc, targetMode);
-      gl.uniform1f(uBlendTLoc, blendT);
-      gl.uniform1f(uWindTiltLoc, currentWindTilt);
+      // PASS 1: Run cell simulation into the tiny (cols x rows) offscreen FBO
+      gl.bindFramebuffer(gl.FRAMEBUFFER, glGridFbo);
+      gl.viewport(0, 0, cols, rows);
+      gl.useProgram(glSimProgram);
 
-      gl.uniform1i(uSegCountLoc, segCount);
+      gl.uniform1f(uSimTimeLoc, time);
+      gl.uniform1f(uSimDprLoc, dpr);
+      gl.uniform1i(uSimCurrentModeLoc, currentMode);
+      gl.uniform1i(uSimTargetModeLoc, targetMode);
+      gl.uniform1f(uSimBlendTLoc, blendT);
+      gl.uniform1f(uSimWindTiltLoc, currentWindTilt);
+
+      gl.uniform1i(uSimSegCountLoc, segCount);
       if (segCount > 0) {
-        gl.uniform4fv(uSegABLoc, segABUniformBuf);
-        gl.uniform4fv(uSegMetaLoc, segMetaUniformBuf);
+        gl.uniform4fv(uSimSegABLoc, segABUniformBuf);
+        gl.uniform4fv(uSimSegMetaLoc, segMetaUniformBuf);
       }
 
-      gl.uniform1i(uClickCountLoc, clickCount);
+      gl.uniform1i(uSimClickCountLoc, clickCount);
       if (clickCount > 0) {
-        gl.uniform4fv(uClickPosLoc, clickPosUniformBuf);
-        gl.uniform4fv(uClickParamsLoc, clickParamsUniformBuf);
+        gl.uniform4fv(uSimClickPosLoc, clickPosUniformBuf);
+        gl.uniform4fv(uSimClickParamsLoc, clickParamsUniformBuf);
       }
 
       if (rainActive) {
@@ -1238,8 +1295,8 @@
           dropUniformBuf[o + 2] = dropLen[i];
           dropUniformBuf[o + 3] = dropAmp[i];
         }
-        gl.uniform1i(uDropCountLoc, activeDropCount);
-        gl.uniform4fv(uDropsLoc, dropUniformBuf);
+        gl.uniform1i(uSimDropCountLoc, activeDropCount);
+        gl.uniform4fv(uSimDropsLoc, dropUniformBuf);
 
         let spCount = 0;
         for (let i = 0; i < MAX_SPLASHES; i++) {
@@ -1253,22 +1310,30 @@
             spCount++;
           }
         }
-        gl.uniform1i(uSplashCountLoc, spCount);
+        gl.uniform1i(uSimSplashCountLoc, spCount);
         if (spCount > 0) {
-          gl.uniform4fv(uSplashesLoc, splashUniformBuf);
+          gl.uniform4fv(uSimSplashesLoc, splashUniformBuf);
         }
       } else {
-        gl.uniform1i(uDropCountLoc, 0);
-        gl.uniform1i(uSplashCountLoc, 0);
+        gl.uniform1i(uSimDropCountLoc, 0);
+        gl.uniform1i(uSimSplashCountLoc, 0);
       }
 
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+      // PASS 2: Blit precomputed glyph grid to screen with zero per-pixel loops
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.useProgram(glDrawProgram);
+      gl.uniform1f(uDrawFadeLoc, fadeIn);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     };
 
-    // Recomputes canvas dimensions, DPR scaling, glyph atlas, and GPU viewport on resize
+    // Recomputes canvas dimensions, DPR scaling, glyph atlas, and GPU render targets on resize
     const resize = () => {
       updateRect();
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const maxDpr = coarsePointerQuery.matches ? 1.5 : 2;
+      dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
       width = cachedRect.width;
       height = cachedRect.height;
       canvas.width = Math.max(1, Math.round(width * dpr));
@@ -1276,16 +1341,25 @@
 
       rebuildAtlas();
 
-      cols = Math.ceil(canvas.width / cellW);
-      rows = Math.ceil(canvas.height / cellH);
+      cols = Math.max(1, Math.ceil(canvas.width / cellW));
+      rows = Math.max(1, Math.ceil(canvas.height / cellH));
 
       initRainPool();
 
       if (gl) {
-        gl.viewport(0, 0, canvas.width, canvas.height);
-        gl.uniform2f(uResLoc, canvas.width, canvas.height);
-        gl.uniform2f(uCellLoc, cellW, cellH);
-        gl.uniform2f(uGridSizeLoc, cols, rows);
+        gl.useProgram(glSimProgram);
+        gl.uniform2f(uSimCellLoc, cellW, cellH);
+        gl.uniform2f(uSimGridSizeLoc, cols, rows);
+
+        gl.useProgram(glDrawProgram);
+        gl.uniform2f(uDrawResLoc, canvas.width, canvas.height);
+        gl.uniform2f(uDrawCellLoc, cellW, cellH);
+        gl.uniform2i(uDrawGridSizeLoc, cols, rows);
+
+        // Resize offscreen RG8 cell-grid texture attached to glGridFbo
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, glGridTex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, cols, rows, 0, gl.RG, gl.UNSIGNED_BYTE, null);
       }
 
       if (paused) draw(performance.now() * 0.001);
@@ -1312,6 +1386,7 @@
 
     toggle?.addEventListener('click', () => setPaused(!paused), { signal });
     motionQuery.addEventListener('change', (event) => setPaused(event.matches), { signal });
+    coarsePointerQuery.addEventListener('change', resize, { signal });
 
     // Rebuild glyph colors automatically when switching between light and dark themes
     const themeObserver = new MutationObserver(rebuildAtlas);
@@ -1334,10 +1409,13 @@
       resizeObserver.disconnect();
       themeObserver.disconnect();
       if (gl) {
+        gl.deleteFramebuffer(glGridFbo);
         gl.deleteTexture(glAtlasTex);
+        gl.deleteTexture(glGridTex);
         gl.deleteBuffer(glVbo);
         gl.deleteVertexArray(glVao);
-        gl.deleteProgram(glProgram);
+        gl.deleteProgram(glSimProgram);
+        gl.deleteProgram(glDrawProgram);
       }
     };
   };
