@@ -1,10 +1,10 @@
 ---
-import type { GetStaticPaths, InferGetStaticPropsType } from 'astro';
-import { render } from 'astro:content';
-import Layout from '@/layouts/Layout.astro';
-import { Home } from '@/components/home';
-import { i18n } from '@/lib/i18n';
-import { getAllPosts, getPost, postSlug } from '@/lib/blog';
+import { render } from "astro:content";
+import type { GetStaticPaths, InferGetStaticPropsType } from "astro";
+import { Home } from "@/components/home";
+import Layout from "@/layouts/Layout.astro";
+import { getAllPosts, getPost, postSlug } from "@/lib/blog";
+import { i18n } from "@/lib/i18n";
 
 export const prerender = true;
 
@@ -15,7 +15,14 @@ export const getStaticPaths = (async () => {
   for (const lang of i18n.languages) {
     for (const slug of slugs) {
       const post = await getPost(lang, slug);
-      if (post) paths.push({ params: { lang: lang === i18n.defaultLanguage ? undefined : lang, slug }, props: { lang, post } });
+      if (post)
+        paths.push({
+          params: {
+            lang: lang === i18n.defaultLanguage ? undefined : lang,
+            slug,
+          },
+          props: { lang, post },
+        });
     }
   }
   return paths;
@@ -25,9 +32,11 @@ type Props = InferGetStaticPropsType<typeof getStaticPaths>;
 
 const { lang, post } = Astro.props;
 const { Content } = await render(post);
-const postLang = post.id.split('/')[0];
-const dateFormat = new Intl.DateTimeFormat(lang === 'ru' ? 'ru-RU' : 'en-US', { dateStyle: 'long' });
-const prefix = lang === i18n.defaultLanguage ? '' : `/${lang}`;
+const postLang = post.id.split("/")[0];
+const dateFormat = new Intl.DateTimeFormat(lang === "ru" ? "ru-RU" : "en-US", {
+  dateStyle: "long",
+});
+const prefix = lang === i18n.defaultLanguage ? "" : `/${lang}`;
 const untranslated = postLang !== lang;
 ---
 

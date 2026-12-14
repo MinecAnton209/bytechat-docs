@@ -1,9 +1,9 @@
 ---
-import type { GetStaticPaths, InferGetStaticPropsType } from 'astro';
-import Layout from '@/layouts/Layout.astro';
-import { Home } from '@/components/home';
-import { i18n } from '@/lib/i18n';
-import { getPosts } from '@/lib/blog';
+import type { GetStaticPaths, InferGetStaticPropsType } from "astro";
+import { Home } from "@/components/home";
+import Layout from "@/layouts/Layout.astro";
+import { getPosts } from "@/lib/blog";
+import { i18n } from "@/lib/i18n";
 
 export const prerender = true;
 
@@ -17,28 +17,28 @@ type Props = InferGetStaticPropsType<typeof getStaticPaths>;
 
 const { lang } = Astro.props;
 const posts = await getPosts(lang);
-const dateFormat = new Intl.DateTimeFormat(lang === 'ru' ? 'ru-RU' : 'en-US', {
-  dateStyle: 'long',
+const dateFormat = new Intl.DateTimeFormat(lang === "ru" ? "ru-RU" : "en-US", {
+  dateStyle: "long",
 });
 const copy =
-  lang === 'ru'
+  lang === "ru"
     ? {
-        title: 'Блог',
-        description: 'Новости и заметки о ByteChat.',
-        heading: 'Блог',
-        lede: 'Что происходит в ByteChat и что мы строим дальше.',
-        empty: 'Постов пока нет. Первый уже на подходе.',
-        other: 'English',
-        otherHref: '/blog',
+        title: "Блог",
+        description: "Новости и заметки о ByteChat.",
+        heading: "Блог",
+        lede: "Что происходит в ByteChat и что мы строим дальше.",
+        empty: "Постов пока нет. Первый уже на подходе.",
+        other: "English",
+        otherHref: "/blog",
       }
     : {
-        title: 'Blog',
-        description: 'News and notes about ByteChat.',
-        heading: 'Blog',
-        lede: 'What is happening in ByteChat and what we are building next.',
-        empty: 'No posts yet. The first one is on its way.',
-        other: 'Русский',
-        otherHref: '/ru/blog',
+        title: "Blog",
+        description: "News and notes about ByteChat.",
+        heading: "Blog",
+        lede: "What is happening in ByteChat and what we are building next.",
+        empty: "No posts yet. The first one is on its way.",
+        other: "Русский",
+        otherHref: "/ru/blog",
       };
 ---
 

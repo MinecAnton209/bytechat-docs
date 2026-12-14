@@ -1,8 +1,8 @@
 import { getCollection } from "astro:content";
-import { llms, loader } from "fumadocs-core/source";
 import { toFumadocsSource } from "@fumadocs/astro/source";
-import { docsRoute } from "./shared";
+import { llms, loader } from "fumadocs-core/source";
 import { i18n } from "./i18n";
+import { docsRoute } from "./shared";
 
 export const source = loader({
   i18n,

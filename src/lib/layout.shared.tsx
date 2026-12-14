@@ -1,6 +1,6 @@
 import type { BaseLayoutProps } from "fumadocs-ui/layouts/shared";
-import { appName, gitConfig } from "./shared";
 import { i18n } from "./i18n";
+import { appName, gitConfig } from "./shared";
 
 export function baseOptions(
   locale: string = i18n.defaultLanguage,

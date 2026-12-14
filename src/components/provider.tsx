@@ -1,9 +1,9 @@
 import { navigate } from "astro:transitions/client";
-import type { ReactNode } from "react";
-import { RootProvider } from "fumadocs-ui/provider/astro";
 import { i18nProvider } from "fumadocs-ui/i18n";
-import { translations } from "@/lib/i18n";
+import { RootProvider } from "fumadocs-ui/provider/astro";
+import type { ReactNode } from "react";
 import SearchDialog from "@/components/search";
+import { translations } from "@/lib/i18n";
 
 export interface ProviderProps {
   /** Locale of the current route. */

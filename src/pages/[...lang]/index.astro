@@ -1,9 +1,9 @@
 ---
-import type { GetStaticPaths, InferGetStaticPropsType } from 'astro';
-import Layout from '@/layouts/Layout.astro';
-import { Home } from '@/components/home';
-import { docsRoute } from '@/lib/shared';
-import { i18n } from '@/lib/i18n';
+import type { GetStaticPaths, InferGetStaticPropsType } from "astro";
+import { Home } from "@/components/home";
+import Layout from "@/layouts/Layout.astro";
+import { i18n } from "@/lib/i18n";
+import { docsRoute } from "@/lib/shared";
 
 export const prerender = true;
 
@@ -18,20 +18,20 @@ type Props = InferGetStaticPropsType<typeof getStaticPaths>;
 
 const { lang } = Astro.props;
 const copy =
-  lang === 'ru'
+  lang === "ru"
     ? {
-        title: 'ByteChat Docs',
-        description: 'Документация и блог мессенджера ByteChat.',
-        heading: 'ByteChat Docs.',
-        body: 'Справка по мессенджеру, ответы на частые вопросы и блог.',
-        cta: 'Открыть документацию',
+        title: "ByteChat Docs",
+        description: "Документация и блог мессенджера ByteChat.",
+        heading: "ByteChat Docs.",
+        body: "Справка по мессенджеру, ответы на частые вопросы и блог.",
+        cta: "Открыть документацию",
       }
     : {
-        title: 'ByteChat Docs',
-        description: 'Documentation and blog for the ByteChat messenger.',
-        heading: 'ByteChat Docs.',
-        body: 'Guides for the messenger, answers to common questions, and the blog.',
-        cta: 'Open the docs',
+        title: "ByteChat Docs",
+        description: "Documentation and blog for the ByteChat messenger.",
+        heading: "ByteChat Docs.",
+        body: "Guides for the messenger, answers to common questions, and the blog.",
+        cta: "Open the docs",
       };
 ---
 

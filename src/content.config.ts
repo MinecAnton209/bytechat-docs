@@ -1,12 +1,12 @@
-import { defineCollection, z } from 'astro:content';
-import { metaLoader, pageLoader } from '@fumadocs/astro/loaders';
-import { glob } from 'astro/loaders';
+import { defineCollection, z } from "astro:content";
+import { metaLoader, pageLoader } from "@fumadocs/astro/loaders";
+import { glob } from "astro/loaders";
 
 export const collections = {
   docs: defineCollection({ loader: pageLoader() }),
   meta: defineCollection({ loader: metaLoader() }),
   blog: defineCollection({
-    loader: glob({ pattern: '**/*.{md,mdx}', base: './content/blog' }),
+    loader: glob({ pattern: "**/*.{md,mdx}", base: "./content/blog" }),
     schema: z.object({
       title: z.string(),
       description: z.string(),

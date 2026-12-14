@@ -1,8 +1,8 @@
-import type { APIRoute, GetStaticPaths, InferGetStaticPropsType } from 'astro';
-import { generateOGImage } from 'fumadocs-ui/og/takumi';
-import { source } from '@/lib/source';
-import { appName } from '@/lib/shared';
-import { i18n } from '@/lib/i18n';
+import type { APIRoute, GetStaticPaths, InferGetStaticPropsType } from "astro";
+import { generateOGImage } from "fumadocs-ui/og/takumi";
+import { i18n } from "@/lib/i18n";
+import { appName } from "@/lib/shared";
+import { source } from "@/lib/source";
 
 export const prerender = true;
 
@@ -13,7 +13,7 @@ export const getStaticPaths = (() => {
       paths.push({
         params: {
           lang: language === i18n.defaultLanguage ? undefined : language,
-          slug: decodeURI(page.slugs.join('/')) || undefined,
+          slug: decodeURI(page.slugs.join("/")) || undefined,
         },
         props: { page },
       });
@@ -29,6 +29,6 @@ export const GET: APIRoute<InferGetStaticPropsType<typeof getStaticPaths>> = ({
     title: page.data.title,
     description: page.data.description,
     site: appName,
-    format: 'webp',
+    format: "webp",
   });
 };

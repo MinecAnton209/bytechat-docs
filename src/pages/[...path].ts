@@ -1,6 +1,6 @@
 import type { APIRoute, GetStaticPaths } from "astro";
-import { docsLlms } from "@/lib/source";
 import { i18n } from "@/lib/i18n";
+import { docsLlms } from "@/lib/source";
 
 export const prerender = true;
 

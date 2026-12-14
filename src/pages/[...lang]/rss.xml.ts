@@ -1,6 +1,6 @@
-import type { APIRoute, GetStaticPaths } from 'astro';
-import { getPosts, postSlug } from '@/lib/blog';
-import { i18n } from '@/lib/i18n';
+import type { APIRoute, GetStaticPaths } from "astro";
+import { getPosts, postSlug } from "@/lib/blog";
+import { i18n } from "@/lib/i18n";
 
 export const prerender = true;
 
@@ -12,21 +12,23 @@ export const getStaticPaths = (() =>
 
 function escapeXml(value: string): string {
   return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&apos;');
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&apos;");
 }
 
 export const GET: APIRoute = async ({ props, site }) => {
   const { lang } = props as { lang: string };
   const posts = await getPosts(lang);
-  const origin = site?.origin ?? '';
-  const prefix = lang === i18n.defaultLanguage ? '' : `/${lang}`;
-  const title = lang === 'ru' ? 'Блог ByteChat' : 'ByteChat Blog';
+  const origin = site?.origin ?? "";
+  const prefix = lang === i18n.defaultLanguage ? "" : `/${lang}`;
+  const title = lang === "ru" ? "Блог ByteChat" : "ByteChat Blog";
   const description =
-    lang === 'ru' ? 'Новости и заметки о ByteChat.' : 'News and notes about ByteChat.';
+    lang === "ru"
+      ? "Новости и заметки о ByteChat."
+      : "News and notes about ByteChat.";
 
   const items = posts
     .map((post) => {
@@ -39,7 +41,7 @@ export const GET: APIRoute = async ({ props, site }) => {
   <description>${escapeXml(post.data.description)}</description>
 </item>`;
     })
-    .join('\n');
+    .join("\n");
 
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0">
@@ -53,6 +55,6 @@ ${items}
 </rss>`;
 
   return new Response(xml, {
-    headers: { 'Content-Type': 'application/xml; charset=utf-8' },
+    headers: { "Content-Type": "application/xml; charset=utf-8" },
   });
 };
