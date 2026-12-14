@@ -1,5 +1,5 @@
 {
   "title": "Documentation",
   "root": true,
-  "pages": ["index", "..."]
+  "pages": ["index", "chats", "groups", "guilds", "channels", "files", "statuses"]
 }
