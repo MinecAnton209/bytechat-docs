@@ -13,6 +13,21 @@ export function baseOptions(
     links: [
       {
         type: "main",
+        text: locale === "ru" ? "Документация" : "Documentation",
+        url: locale === i18n.defaultLanguage ? "/docs" : `/${locale}/docs`,
+      },
+      {
+        type: "main",
+        text: locale === "ru" ? "Разработчикам" : "Developers",
+        url: locale === i18n.defaultLanguage ? "/docs/developers" : `/${locale}/docs/developers`,
+      },
+      {
+        type: "main",
+        text: "FAQ",
+        url: locale === i18n.defaultLanguage ? "/docs/faq" : `/${locale}/docs/faq`,
+      },
+      {
+        type: "main",
         text: locale === "ru" ? "Блог" : "Blog",
         url: locale === i18n.defaultLanguage ? "/blog" : `/${locale}/blog`,
       },
