@@ -35,8 +35,8 @@ html {
 }
 
 .ascii-fade {
-  mask-image: linear-gradient(to bottom, black 0%, black 55%, transparent 100%);
-  -webkit-mask-image: linear-gradient(to bottom, black 0%, black 55%, transparent 100%);
+  mask-image: linear-gradient(to bottom, black 0%, black 30%, transparent 80%);
+  -webkit-mask-image: linear-gradient(to bottom, black 0%, black 30%, transparent 80%);
 }
 
 /* Inline images in blog posts keep the editorial frame without a plugin. */

@@ -46,17 +46,18 @@
       if (ripples.length > 6) ripples.shift();
     });
 
-    // Dragging across the field leaves a short-lived trail of denser cells.
+    // Dragging across the field leaves a short-lived trail of denser cells,
+    // plus a spark that stays exactly under the pointer.
     const trail = [];
+    let pointer = null;
     let lastMove = 0;
     document.addEventListener('pointermove', (event) => {
-      if (paused) return;
+      pointer = inside(event);
+      if (paused || !pointer) return;
       const now = performance.now();
-      if (now - lastMove < 50) return;
+      if (now - lastMove < 30) return;
       lastMove = now;
-      const point = inside(event);
-      if (!point) return;
-      trail.push({ ...point, born: now / 1000 });
+      trail.push({ ...pointer, born: now / 1000 });
       if (trail.length > 16) trail.shift();
     });
 
@@ -98,30 +99,33 @@
       const sparks = trail.map((spark) => ({
         x: spark.x,
         y: spark.y,
-        strength: Math.max(0, 1 - (time - spark.born) / 1.2),
+        strength: Math.max(0, 1 - (time - spark.born) / 0.9),
       }));
+      if (pointer) sparks.push({ x: pointer.x, y: pointer.y, strength: 1 });
 
       ctx.font = `${fontSize}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
       ctx.textBaseline = 'top';
       ctx.fillStyle =
         getComputedStyle(document.documentElement).getPropertyValue('--color-fd-primary').trim() ||
         '#7c3aed';
-      ctx.globalAlpha = 0.32;
+      ctx.globalAlpha = 0.14;
 
       for (let y = 0; y < rows; y++) {
         let line = '';
         for (let x = 0; x < cols; x++) {
           // Domain warp: the grid itself flows, so characters travel across
           // cells instead of only lighting up where a blob passes.
+          const rawX = x * charWidth;
+          const rawY = y * lineHeight;
           const px = (x + Math.sin(y * 0.08 + time * 0.6) * 4) * charWidth;
           const py = (y + Math.cos(x * 0.06 - time * 0.5) * 3) * lineHeight;
           // A continuous flowing base covers the whole page, so the field is a
           // background and not a few islands of characters.
           const base =
-            0.35 +
-            0.25 * Math.sin(px * 0.012 + time * 0.4) * Math.cos(py * 0.016 - time * 0.3) +
-            0.2 * Math.sin((px + py) * 0.008 + time * 0.6);
-          let density = Math.max(0, base) * 0.9;
+            0.16 +
+            0.12 * Math.sin(px * 0.012 + time * 0.4) * Math.cos(py * 0.016 - time * 0.3) +
+            0.08 * Math.sin((px + py) * 0.008 + time * 0.6);
+          let density = Math.max(0, base);
 
           for (const center of centers) {
             const dx = px - center.x;
@@ -129,22 +133,24 @@
             const falloff = 1 - (dx * dx + dy * dy) / center.r2;
             if (falloff > 0) density += falloff;
           }
+          // Pointer reactions use the unwarped position, so they sit exactly
+          // under the cursor instead of drifting with the texture.
           for (const ring of rings) {
-            const dx = px - ring.x;
-            const dy = py - ring.y;
+            const dx = rawX - ring.x;
+            const dy = rawY - ring.y;
             const band = 1 - Math.abs(dx * dx + dy * dy - ring.r2) / (ring.width * ring.width);
             if (band > 0) density += band * ring.strength * 1.5;
           }
           for (const spark of sparks) {
-            const dx = px - spark.x;
-            const dy = py - spark.y;
+            const dx = rawX - spark.x;
+            const dy = rawY - spark.y;
             const glow = 1 - (dx * dx + dy * dy) / 3600;
             if (glow > 0) density += glow * spark.strength * 0.9;
           }
 
           // A fine flicker keeps single characters alive between blob passes.
-          const flicker = Math.sin(x * 1.7 + y * 0.9 + time * 2.3) * 0.06;
-          const level = Math.pow(Math.min(1, Math.max(0, density * 0.7 + flicker)), 1.2);
+          const flicker = Math.sin(x * 1.7 + y * 0.9 + time * 2.3) * 0.04;
+          const level = Math.pow(Math.min(1, Math.max(0, density + flicker)), 1.9);
           line += ramp[Math.min(ramp.length - 1, Math.floor(level * ramp.length))];
         }
         ctx.fillText(line, 0, y * lineHeight);
