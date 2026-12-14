@@ -1,35 +1,45 @@
 import type { BaseLayoutProps } from "fumadocs-ui/layouts/shared";
-import { i18n } from "./i18n";
 import { appName, gitConfig } from "./shared";
+import { i18n } from "./i18n";
+import { CodeIcon, DocsIcon, PenIcon, QuestionIcon } from "@/components/area-icons";
 
-export function baseOptions(
-  locale: string = i18n.defaultLanguage,
-): BaseLayoutProps {
+export function baseOptions(locale: string = i18n.defaultLanguage): BaseLayoutProps {
+  const ru = locale === "ru";
+  const prefix = locale === i18n.defaultLanguage ? "" : `/${locale}`;
+
   return {
     nav: {
       title: appName,
-      url: locale === i18n.defaultLanguage ? "/" : `/${locale}`,
+      url: prefix || "/",
     },
     links: [
       {
         type: "main",
-        text: locale === "ru" ? "Документация" : "Documentation",
-        url: locale === i18n.defaultLanguage ? "/docs" : `/${locale}/docs`,
+        text: ru ? "Документация" : "Documentation",
+        description: ru ? "Руководства по мессенджеру" : "Guides for the messenger",
+        url: `${prefix}/docs`,
+        icon: <DocsIcon />,
       },
       {
         type: "main",
-        text: locale === "ru" ? "Разработчикам" : "Developers",
-        url: locale === i18n.defaultLanguage ? "/docs/developers" : `/${locale}/docs/developers`,
+        text: ru ? "Разработчикам" : "Developers",
+        description: ru ? "Публичный API и справка" : "Public API and reference",
+        url: `${prefix}/docs/developers`,
+        icon: <CodeIcon />,
       },
       {
         type: "main",
         text: "FAQ",
-        url: locale === i18n.defaultLanguage ? "/docs/faq" : `/${locale}/docs/faq`,
+        description: ru ? "Короткие ответы на частые вопросы" : "Short answers to common questions",
+        url: `${prefix}/docs/faq`,
+        icon: <QuestionIcon />,
       },
       {
         type: "main",
-        text: locale === "ru" ? "Блог" : "Blog",
-        url: locale === i18n.defaultLanguage ? "/blog" : `/${locale}/blog`,
+        text: ru ? "Блог" : "Blog",
+        description: ru ? "Новости и заметки" : "News and notes",
+        url: `${prefix}/blog`,
+        icon: <PenIcon />,
       },
     ],
     githubUrl: `https://github.com/${gitConfig.user}/${gitConfig.repo}`,

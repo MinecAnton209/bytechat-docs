@@ -1,5 +1,6 @@
 {
   "title": "FAQ",
+  "description": "Short answers to common questions",
   "root": true,
   "pages": ["index"]
 }

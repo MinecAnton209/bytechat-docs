@@ -13,6 +13,7 @@ import {
 } from "fumadocs-ui/layouts/docs/page";
 import { Provider, type ProviderProps } from "@/components/provider";
 import { baseOptions } from "@/lib/layout.shared";
+import { areaIcon } from "@/components/area-icons";
 
 export interface DocsProps extends ProviderProps {
   tree: SerializedPageTree;
@@ -41,7 +42,11 @@ export function Docs({
 
   return (
     <Provider lang={lang} {...props}>
-      <DocsLayout {...baseOptions(lang)} tree={data.tree}>
+      <DocsLayout
+        {...baseOptions(lang)}
+        tree={data.tree}
+        tabs={{ transform: (option) => ({ ...option, icon: areaIcon(option.url) }) }}
+      >
         <DocsPage
           toc={toc}
           tableOfContent={{ style: 'clerk' }}

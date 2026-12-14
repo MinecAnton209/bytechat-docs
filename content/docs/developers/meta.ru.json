@@ -1,5 +1,6 @@
 {
   "title": "Разработчикам",
+  "description": "Публичный API и справка",
   "root": true,
   "pages": ["index"]
 }
