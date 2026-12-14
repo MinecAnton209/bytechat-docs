@@ -1,0 +1,37 @@
+version = 1
+SPDX-PackageName = "ByteChat Documentation"
+SPDX-PackageSupplier = "MinecAnton209"
+SPDX-PackageDownloadLocation = "https://bytechat.pp.ua"
+
+[[annotations]]
+path = [
+  "src/**",
+  "astro.config.mjs",
+  "tsconfig.json",
+  "biome.json",
+  "package.json",
+  "pnpm-lock.yaml",
+  ".gitignore",
+  "NOTICE",
+]
+SPDX-FileCopyrightText = "2026 MinecAnton209"
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = [
+  "content/docs/**/*.mdx",
+  "content/docs/**/meta*.json",
+  "content/blog/**",
+]
+SPDX-FileCopyrightText = "2026 MinecAnton209"
+SPDX-License-Identifier = "CC-BY-SA-4.0"
+
+[[annotations]]
+path = "public/favicon.svg"
+SPDX-FileCopyrightText = "2026 MinecAnton209"
+SPDX-License-Identifier = "LicenseRef-AllRightsReserved"
+
+[[annotations]]
+path = "public/fonts/Inter.ttf"
+SPDX-FileCopyrightText = "Rasmus Andersson"
+SPDX-License-Identifier = "OFL-1.1"
