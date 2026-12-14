@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { APIRoute, GetStaticPaths, InferGetStaticPropsType } from "astro";
 import { generateOGImage } from "fumadocs-ui/og/takumi";
 import { i18n } from "@/lib/i18n";
@@ -5,6 +7,9 @@ import { appName } from "@/lib/shared";
 import { source } from "@/lib/source";
 
 export const prerender = true;
+
+// The renderer's default font has no Cyrillic, and Russian titles are prerendered too.
+const cyrillicFont = await readFile(join(process.cwd(), "public/fonts/Inter.ttf"));
 
 export const getStaticPaths = (() => {
   const paths = [];
@@ -30,5 +35,6 @@ export const GET: APIRoute<InferGetStaticPropsType<typeof getStaticPaths>> = ({
     description: page.data.description,
     site: appName,
     format: "webp",
+    fonts: [cyrillicFont],
   });
 };
