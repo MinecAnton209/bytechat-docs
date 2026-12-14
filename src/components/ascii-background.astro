@@ -29,16 +29,35 @@
       r: 0.22 + Math.random() * 0.25,
     }));
 
+    const inside = (event) => {
+      const rect = canvas.getBoundingClientRect();
+      const x = event.clientX - rect.left;
+      const y = event.clientY - rect.top;
+      return x < 0 || y < 0 || x > rect.width || y > rect.height ? null : { x, y };
+    };
+
     // Clicks push an expanding ring of characters through the field.
     const ripples = [];
     document.addEventListener('pointerdown', (event) => {
       if (paused) return;
-      const rect = canvas.getBoundingClientRect();
-      const x = event.clientX - rect.left;
-      const y = event.clientY - rect.top;
-      if (x < 0 || y < 0 || x > rect.width || y > rect.height) return;
-      ripples.push({ x, y, born: performance.now() / 1000 });
+      const point = inside(event);
+      if (!point) return;
+      ripples.push({ ...point, born: performance.now() / 1000 });
       if (ripples.length > 6) ripples.shift();
+    });
+
+    // Dragging across the field leaves a short-lived trail of denser cells.
+    const trail = [];
+    let lastMove = 0;
+    document.addEventListener('pointermove', (event) => {
+      if (paused) return;
+      const now = performance.now();
+      if (now - lastMove < 50) return;
+      lastMove = now;
+      const point = inside(event);
+      if (!point) return;
+      trail.push({ ...point, born: now / 1000 });
+      if (trail.length > 16) trail.shift();
     });
 
     const draw = (time) => {
@@ -73,6 +92,15 @@
         };
       });
 
+      for (let i = trail.length - 1; i >= 0; i--) {
+        if (time - trail[i].born > 1.2) trail.splice(i, 1);
+      }
+      const sparks = trail.map((spark) => ({
+        x: spark.x,
+        y: spark.y,
+        strength: Math.max(0, 1 - (time - spark.born) / 1.2),
+      }));
+
       ctx.font = `${fontSize}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
       ctx.textBaseline = 'top';
       ctx.fillStyle =
@@ -83,8 +111,10 @@
       for (let y = 0; y < rows; y++) {
         let line = '';
         for (let x = 0; x < cols; x++) {
-          const px = x * charWidth;
-          const py = y * lineHeight;
+          // Domain warp: the grid itself flows, so characters travel across
+          // cells instead of only lighting up where a blob passes.
+          const px = (x + Math.sin(y * 0.08 + time * 0.6) * 4) * charWidth;
+          const py = (y + Math.cos(x * 0.06 - time * 0.5) * 3) * lineHeight;
           let density = 0;
 
           for (const center of centers) {
@@ -99,8 +129,16 @@
             const band = 1 - Math.abs(dx * dx + dy * dy - ring.r2) / (ring.width * ring.width);
             if (band > 0) density += band * ring.strength * 1.5;
           }
+          for (const spark of sparks) {
+            const dx = px - spark.x;
+            const dy = py - spark.y;
+            const glow = 1 - (dx * dx + dy * dy) / 3600;
+            if (glow > 0) density += glow * spark.strength * 0.9;
+          }
 
-          const level = Math.pow(Math.min(1, density * 0.7), 1.2);
+          // A fine flicker keeps single characters alive between blob passes.
+          const flicker = Math.sin(x * 1.7 + y * 0.9 + time * 2.3) * 0.06;
+          const level = Math.pow(Math.min(1, Math.max(0, density * 0.7 + flicker)), 1.2);
           line += ramp[Math.min(ramp.length - 1, Math.floor(level * ramp.length))];
         }
         ctx.fillText(line, 0, y * lineHeight);
