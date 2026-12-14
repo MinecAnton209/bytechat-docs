@@ -2,6 +2,22 @@
 @import 'fumadocs-ui/css/neutral.css';
 @import 'fumadocs-ui/css/preset.css';
 
+:root {
+  --brand-violet: #7c3aed;
+  --brand-pink: #f472b6;
+  --brand-indigo: #1e1b4b;
+
+  --color-fd-primary: var(--brand-violet);
+  --color-fd-primary-foreground: #ffffff;
+  --color-fd-ring: var(--brand-violet);
+}
+
+.dark {
+  --color-fd-primary: #cdbdff;
+  --color-fd-primary-foreground: #21005d;
+  --color-fd-ring: #cdbdff;
+}
+
 html {
   scrollbar-gutter: stable;
 }
