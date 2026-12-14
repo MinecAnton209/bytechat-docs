@@ -36,7 +36,7 @@ const copy =
 ---
 
 <Layout lang={lang} title={copy.title} description={copy.description}>
-  <Home client:load pathname={Astro.url.pathname} params={Astro.params}>
+  <Home client:load lang={lang} pathname={Astro.url.pathname} params={Astro.params}>
     <div class="p-4 flex flex-col items-center justify-center text-center flex-1">
       <h1 class="text-xl font-bold mb-2">{copy.heading}</h1>
       <p class="text-fd-muted-foreground mb-4">{copy.body}</p>
