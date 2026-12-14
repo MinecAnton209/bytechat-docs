@@ -22,6 +22,15 @@ html {
   scrollbar-gutter: stable;
 }
 
+/* Page transitions are a short cross-fade; nothing for reduced motion. */
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+
 /* The blog reads as editorial long-form, apart from the docs chrome. */
 .font-editorial {
   font-family: ui-serif, Georgia, Cambria, 'Times New Roman', serif;
