@@ -1,202 +1,1301 @@
 <canvas class="ascii-canvas" data-ascii aria-hidden="true"></canvas>
 
 <script>
-  const ramp = ' .:-=+*#%@';
+  // Available generative visual modes
+  const MODES = ['waves', 'rain', 'dots', 'aurora', 'vortex'];
+  const MODE_COUNT = MODES.length;
+
+  // Distinct 12-character glyph palettes per mode so each scene has unique visual shapes
+  const MODE_RAMPS = [
+    ' .·~≈∼∽∿≋§#@', // 0: waves  — flowing water curves, tildes & wave crests
+    ' .·,:;|¦/!*#', // 1: rain   — fine mist, slanted rain streaks, floor splashes
+    ' .·•◦○◎◉●◈✧✦', // 2: dots   — crisp circular beads, concentric rings & stars
+    ' .·:│┃┆┇┊┋║#', // 3: aurora — tall vertical light curtains & shimmering rays
+    ' .·*+×✧✦✺✹✸@', // 4: vortex — cosmic stardust, sparkles & spiral flares
+  ];
+  const RAMP_LEN = 12;
+
+  // Global opacity bounds for the pre-rendered glyph sprite atlas
+  const MIN_ALPHA = 0.13; // Ensures subtle background glyphs remain visible across the entire screen
+  const MAX_ALPHA = 0.58; // Peak opacity for wave crests, lightning, splashes, and pointer effects
+
+  // Fixed GPU uniform array capacities
+  const MAX_SEGS = 32;
+  const MAX_CLICKS = 8;
+  const MAX_DROPS = 76;
+  const MAX_SPLASHES = 36;
+
+  // Accessibility check: respect OS-level reduced motion preference
   const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
 
-  // Astro's client router swaps the DOM on navigation and does not keep canvas
-  // pixels, so the field is rebuilt on every page load and the previous
-  // listeners and frame loop are torn down first.
+  // Holds the teardown callback from the previous page instance (for Astro view transitions)
   let stop;
 
   const boot = () => {
+    // Clean up any active animation loop, listeners, and GPU resources before booting
     stop?.();
 
     const canvas = document.querySelector('[data-ascii]');
-    const ctx = canvas?.getContext('2d');
     const mount = canvas?.parentElement;
-    if (!canvas || !ctx || !mount) return;
+    if (!canvas || !mount) return;
 
+    // Prefer WebGL2 so the entire ASCII grid and all animations render on the GPU in 1 draw call;
+    // fall back gracefully to Canvas 2D on older devices
+    let gl = canvas.getContext('webgl2', {
+      alpha: true,
+      premultipliedAlpha: true,
+      antialias: false,
+      depth: false,
+      stencil: false,
+      powerPreference: 'high-performance',
+    });
+    let ctx2d = gl ? null : canvas.getContext('2d');
+    if (!gl && !ctx2d) return;
+
+    // AbortController cleanly detaches all DOM/window event listeners on teardown
     const controller = new AbortController();
     const { signal } = controller;
     const toggle = document.querySelector('[data-ascii-toggle]');
+    const nextBtn = document.querySelector('[data-ascii-next]');
+
+    // Viewport & grid metrics (updated on resize)
     let width = 0;
     let height = 0;
-    let last = 0;
+    let cols = 0;
+    let rows = 0;
+    let dpr = 1;
+    let charWidth = 7.2;
+    let cellW = 7;
+    let cellH = 14;
+    let halfCellW = 3.5;
+    let halfCellH = 7;
     let rafId = 0;
     let paused = motionQuery.matches;
+    let bootTime = performance.now() * 0.001;
+    let lastFrameTime = bootTime;
 
-    // Fresh blobs every load: unrelated centres, speeds and phases, so the
-    // field never repeats the same picture twice.
-    const blobs = Array.from({ length: 5 }, () => ({
-      cx: Math.random(),
-      cy: Math.random(),
-      ax: 0.15 + Math.random() * 0.25,
-      ay: 0.15 + Math.random() * 0.25,
-      sx: 0.04 + Math.random() * 0.08,
-      sy: 0.04 + Math.random() * 0.08,
-      px: Math.random() * Math.PI * 2,
-      py: Math.random() * Math.PI * 2,
-      r: 0.22 + Math.random() * 0.25,
-    }));
+    // Mode state: supports locked mode via data-ascii-mode or automatic random cycling
+    const forcedModeAttr = canvas.dataset.asciiMode;
+    const autoCycle =
+      canvas.dataset.asciiCycle !== 'false' && (!forcedModeAttr || forcedModeAttr === 'auto');
+    let currentMode = MODES.includes(forcedModeAttr)
+      ? MODES.indexOf(forcedModeAttr)
+      : (Math.random() * MODE_COUNT) | 0;
+    let targetMode = currentMode;
+    let modeBlend = 1; // 0 -> currentMode, 1 -> targetMode
+    let lastModeSwitch = bootTime;
+    const MODE_HOLD_SECONDS = 12;
+    const MODE_FADE_SECONDS = 1.6;
 
-    const inside = (event) => {
-      const rect = canvas.getBoundingClientRect();
-      const x = event.clientX - rect.left;
-      const y = event.clientY - rect.top;
-      return x < 0 || y < 0 || x > rect.width || y > rect.height ? null : { x, y };
+    // Public helper to switch modes programmatically (e.g. window.setAsciiMode('rain'))
+    window.setAsciiMode = (modeName) => {
+      const idx = MODES.indexOf(modeName);
+      if (idx === -1 || idx === targetMode) return;
+      currentMode = targetMode;
+      targetMode = idx;
+      modeBlend = 0;
+      lastModeSwitch = performance.now() * 0.001;
     };
 
-    // Clicks push an expanding ring of characters through the field.
-    const ripples = [];
+    // Cycle to the next visual preset on button click
+    nextBtn?.addEventListener(
+      'click',
+      () => {
+        const nextIdx = (targetMode + 1) % MODE_COUNT;
+        window.setAsciiMode(MODES[nextIdx]);
+      },
+      { signal },
+    );
+
+    // Typography configuration for the monospace character cells
+    const fontSize = 12;
+    const lineHeight = 14;
+    const fontStr = `600 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+
+    // Offscreen 2D sprite atlas containing pre-rasterized glyphs for every mode & ramp level
+    const atlas = document.createElement('canvas');
+    const atlasCtx = atlas.getContext('2d');
+    charWidth = atlasCtx.measureText('M').width || 7.2;
+
+    // Randomized phase seeds so every page load produces a unique organic flow
+    const phaseA = Math.random() * Math.PI * 2;
+    const phaseB = Math.random() * Math.PI * 2;
+    const phaseC = Math.random() * Math.PI * 2;
+    const phaseD = Math.random() * Math.PI * 2;
+
+    // WebGL2 object handles & cached uniform locations
+    let glProgram = null;
+    let glVao = null;
+    let glVbo = null;
+    let glAtlasTex = null;
+    let uResLoc = null;
+    let uCellLoc = null;
+    let uGridSizeLoc = null;
+    let uTimeLoc = null;
+    let uFadeLoc = null;
+    let uDprLoc = null;
+    let uCurrentModeLoc = null;
+    let uTargetModeLoc = null;
+    let uBlendTLoc = null;
+    let uWindTiltLoc = null;
+    let uSeedsLoc = null;
+    let uSegCountLoc = null;
+    let uSegABLoc = null;
+    let uSegMetaLoc = null;
+    let uClickCountLoc = null;
+    let uClickPosLoc = null;
+    let uClickParamsLoc = null;
+    let uDropCountLoc = null;
+    let uDropsLoc = null;
+    let uSplashCountLoc = null;
+    let uSplashesLoc = null;
+
+    if (gl) {
+      const vsSource = `#version 300 es
+        in vec2 aPos;
+        void main() {
+          gl_Position = vec4(aPos, 0.0, 1.0);
+        }
+      `;
+
+      // Full-GPU ASCII simulation & glyph renderer:
+      // Evaluates background modes, scene-specific cursor physics, and compact click effects
+      // directly on the GPU for native monitor refresh rate (120/165/240+ FPS)
+      const fsSource = `#version 300 es
+        precision highp float;
+        precision highp int;
+
+        const int MAX_SEGS = ${MAX_SEGS};
+        const int MAX_CLICKS = ${MAX_CLICKS};
+        const int MAX_DROPS = ${MAX_DROPS};
+        const int MAX_SPLASHES = ${MAX_SPLASHES};
+        const float RAMP_LEN = ${RAMP_LEN}.0;
+        const float MODE_COUNT = ${MODE_COUNT}.0;
+        const float PI = 3.14159265359;
+
+        uniform sampler2D uAtlas;
+        uniform vec2 uResolution;
+        uniform vec2 uCellSize;
+        uniform vec2 uGridSize;
+        uniform float uTime;
+        uniform float uFade;
+        uniform float uDpr;
+        uniform int uCurrentMode;
+        uniform int uTargetMode;
+        uniform float uBlendT;
+        uniform float uWindTilt;
+        uniform vec4 uSeeds;
+
+        uniform int uSegCount;
+        uniform vec4 uSegAB[MAX_SEGS];
+        uniform vec4 uSegMeta[MAX_SEGS];
+
+        uniform int uClickCount;
+        uniform vec4 uClickPos[MAX_CLICKS];
+        uniform vec4 uClickParams[MAX_CLICKS];
+
+        uniform int uDropCount;
+        uniform vec4 uDrops[MAX_DROPS];
+        uniform int uSplashCount;
+        uniform vec4 uSplashes[MAX_SPLASHES];
+
+        out vec4 fragColor;
+
+        float hash12(vec2 p) {
+          vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+          p3 += dot(p3, p3.yzx + 33.33);
+          return fract((p3.x + p3.y) * p3.z);
+        }
+
+        // Evaluates compact, randomized scene-specific click effects
+        vec3 evalClicks(vec2 cell, vec2 center) {
+          float energy = 0.0;
+          float distort = 0.0;
+          float glint = 0.0;
+
+          for (int i = 0; i < MAX_CLICKS; i++) {
+            if (i >= uClickCount) break;
+
+            vec4 pos = uClickPos[i];
+            vec4 prm = uClickParams[i];
+            int m = int(prm.x + 0.5);
+            float age = pos.z;
+            float dur = pos.w;
+            float prog = clamp(age / dur, 0.0, 1.0);
+            float fade = 1.0 - prog * prog;
+            vec2 d = center - pos.xy;
+
+            if (m == 0) {
+              // Waves: compact elliptical 3-crest wave packet
+              vec2 ed = vec2(d.x * prm.z, d.y);
+              float dist = length(ed);
+              float front = age * 175.0 * uDpr;
+              float behind = front - dist;
+              float packetW = 76.0 * uDpr;
+              if (behind >= -14.0 * uDpr && behind <= packetW) {
+                float env = behind < 0.0
+                  ? 1.0 + behind / (14.0 * uDpr)
+                  : 1.0 - behind / packetW;
+                float crest = 0.5 + 0.5 * cos((behind / (14.0 * uDpr)) * prm.w);
+                float val = env * env * crest * fade * 0.95;
+                energy += val;
+                distort += val * 1.15;
+                glint = max(glint, val * 0.85);
+              }
+            } else if (m == 1) {
+              // Rain: localized jagged lightning bolt striking down to click point
+              float boltH = 175.0 * uDpr;
+              float dyTop = pos.y - center.y;
+              if (dyTop >= -10.0 * uDpr && dyTop <= boltH) {
+                float tY = clamp(1.0 - dyTop / boltH, 0.0, 1.0);
+                float topX = pos.x + prm.z;
+                float baseX = mix(topX, pos.x, tY);
+                float env = sin(tY * PI);
+                float jag = (sin(tY * 18.0 + prm.y) * 13.0 + cos(tY * 41.0 - prm.y * 1.7) * 5.5) * uDpr * env;
+                float absDx = abs(center.x - (baseX + jag));
+                float flash = (1.0 - prog) * (1.0 - prog) * (0.75 + 0.25 * sin(age * 60.0 + prm.y)) * prm.w;
+
+                float coreW = 7.5 * uDpr;
+                if (absDx < coreW) {
+                  float core = 1.0 - absDx / coreW;
+                  float boltVal = core * core * flash * 1.25;
+                  energy += boltVal;
+                  glint = max(glint, boltVal);
+                }
+                float haloW = 58.0 * uDpr;
+                if (absDx < haloW) {
+                  float halo = 1.0 - absDx / haloW;
+                  energy += halo * halo * flash * 0.26;
+                  distort += halo * flash * 0.55;
+                }
+              }
+            } else if (m == 2) {
+              // Dots: compact rotating multi-ray starburst
+              float dist = length(d);
+              float maxR = prm.z;
+              if (dist < maxR && dist > 0.01) {
+                float ang = atan(d.y, d.x) + age * 2.8 * prm.w + prm.y;
+                float beam = max(0.0, cos(ang * floor(prm.y * 0.6366 + 5.0)));
+                float b4 = beam * beam * beam * beam;
+                float ringR = prog * maxR;
+                float ringBand = max(0.0, 1.0 - abs(dist - ringR) / (24.0 * uDpr));
+                float radialEnv = 1.0 - dist / maxR;
+                float isNode = mod(cell.x + cell.y, 2.0) < 0.5 ? 1.3 : 0.45;
+                float val = (b4 * radialEnv * 0.9 + ringBand * ringBand * 0.8) * fade * isNode;
+                energy += val;
+                distort += ringBand * fade * 0.9;
+                glint = max(glint, val * 0.9);
+              }
+            } else if (m == 3) {
+              // Aurora: compact vertical light curtain burst
+              float maxH = prm.z;
+              float curW = (0.22 + prog * 0.78) * prm.w;
+              float absDx = abs(d.x);
+              float absDy = abs(d.y);
+              if (absDx < curW && absDy < maxH) {
+                float envX = 1.0 - absDx / curW;
+                float envY = 1.0 - absDy / maxH;
+                float curtain = 0.5 + 0.5 * sin(absDx * 0.11 - age * 8.0 + sin(d.y * 0.035 + prm.y) * 1.5);
+                float val = envX * envY * envY * (0.4 + 0.8 * curtain) * fade * 0.95;
+                energy += val;
+                distort += envX * envY * fade * 0.95;
+                glint = max(glint, curtain * envX * envY * fade);
+              }
+            } else {
+              // Vortex: compact local whirlpool singularity
+              float dist = length(d);
+              float maxR = prm.w;
+              if (dist < maxR && dist > 0.01) {
+                float hand = prm.z;
+                float activeR = prog < 0.28
+                  ? maxR * (1.0 - prog * 1.5)
+                  : maxR * (0.58 + (prog - 0.28) * 0.58);
+                float radialEnv = max(0.0, 1.0 - abs(dist - activeR * 0.55) / (activeR * 0.72));
+                float ang = atan(d.y, d.x);
+                float arms = 0.5 + 0.5 * cos(ang * 4.0 + dist * 0.095 * hand - age * 9.0 * hand + prm.y);
+                arms = arms * arms;
+                float val = radialEnv * (0.32 + 0.88 * arms) * fade * 0.98;
+                energy += val;
+                distort += radialEnv * fade * 1.25;
+                glint = max(glint, arms * radialEnv * fade);
+              }
+            }
+          }
+
+          return vec3(energy, distort, glint);
+        }
+
+        // Evaluates scene-specific cursor hover physics for mode "m"
+        vec4 evalCursor(int m, vec2 cell, vec2 center) {
+          float energy = 0.0;
+          float distort = 0.0;
+          float glint = 0.0;
+          float rainShield = 0.0;
+
+          float isNode = mod(cell.x + cell.y, 2.0) < 0.5 ? 1.45 : 0.34;
+          float rotAng = uTime * 4.8;
+          float rotC = cos(rotAng);
+          float rotS = sin(rotAng);
+          float canopyCapY = 3.5 * uDpr;
+
+          for (int i = 0; i < MAX_SEGS; i++) {
+            if (i >= uSegCount) break;
+
+            vec4 ab = uSegAB[i];
+            vec4 meta = uSegMeta[i];
+            vec2 v = center - ab.xy;
+            vec2 d = ab.zw - ab.xy;
+            float t = clamp(dot(v, d) * meta.x, 0.0, 1.0);
+            vec2 c = v - d * t;
+            float d2Norm = dot(c, c) * meta.y;
+
+            if (m == 0) {
+              // Waves cursor: concentric boat-wake ripples
+              if (d2Norm < 1.35) {
+                float falloff = 1.0 - d2Norm * 0.74;
+                float core = falloff * falloff;
+                float ripple = 0.5 + 0.5 * cos(d2Norm * 11.5 - uTime * 9.5);
+                float e = core * (0.50 + 0.65 * ripple) * meta.z;
+                energy = e > energy ? e : energy + e * 0.2;
+                distort += core * (1.15 + ripple * 1.1) * meta.w;
+                glint = max(glint, core * ripple * 0.78);
+              }
+            } else if (m == 1) {
+              // Rain cursor: invisible umbrella dome parting drops & glowing on top
+              if (d2Norm < 1.15) {
+                if (d2Norm < 0.72) {
+                  float shelter = (1.0 - d2Norm / 0.72) * min(1.0, meta.z);
+                  rainShield = max(rainShield, shelter);
+                }
+                if (c.y <= canopyCapY) {
+                  float canopy = 1.0 - abs(d2Norm - 0.56) * 4.0;
+                  if (canopy > 0.0) {
+                    float e = canopy * canopy * meta.z * 1.12;
+                    energy = e > energy ? e : energy + e * 0.15;
+                    glint = max(glint, canopy * 0.92);
+                  }
+                }
+                float rim = (1.0 - d2Norm * 0.87) * 0.30 * meta.z;
+                energy = max(energy, rim);
+                distort += (1.0 - d2Norm * 0.87) * meta.w * 0.55;
+              }
+            } else if (m == 2) {
+              // Dots cursor: magnetic radar lens snapping to matrix nodes
+              if (d2Norm < 1.25) {
+                float ringBand = max(0.0, 1.0 - abs(d2Norm - 0.42) * 3.1);
+                float innerCore = d2Norm < 0.3 ? (1.0 - d2Norm / 0.3) * 0.5 : 0.0;
+                float shape = ringBand + innerCore;
+                if (shape > 0.0) {
+                  float e = shape * isNode * meta.z;
+                  energy = e > energy ? e : energy + e * 0.18;
+                  distort += shape * meta.w * 0.9;
+                  if (isNode > 1.0 && ringBand > 0.3) {
+                    glint = max(glint, ringBand * 0.92);
+                  }
+                }
+              }
+            } else if (m == 3) {
+              // Aurora cursor: shimmering vertical light pillars
+              vec2 ac = vec2(c.x * 1.45, c.y * 0.48);
+              float ad2 = dot(ac, ac) * meta.y;
+              if (ad2 < 1.0) {
+                float falloff = 1.0 - ad2;
+                float f2 = falloff * falloff;
+                float ray = 0.45 + 0.55 * sin(center.x * 0.14 + uTime * 5.4 + c.y * 0.015);
+                float e = f2 * (0.45 + 0.82 * ray) * meta.z;
+                energy = e > energy ? e : energy + e * 0.22;
+                distort += f2 * meta.w * 1.05;
+                glint = max(glint, f2 * ray * 0.85);
+              }
+            } else {
+              // Vortex cursor: spinning spiral whirlpool pinwheel
+              if (d2Norm < 1.2) {
+                float falloff = 1.0 - d2Norm * 0.83;
+                float f2 = falloff * falloff;
+                vec2 rc = vec2(c.x * rotC - c.y * rotS, c.x * rotS + c.y * rotC);
+                float arm = 0.5 + 0.5 * sin(rc.x * 0.09 + d2Norm * 4.5) * cos(rc.y * 0.09 - d2Norm * 4.5);
+                float e = f2 * (0.42 + 0.90 * arm) * meta.z;
+                energy = e > energy ? e : energy + e * 0.2;
+                distort += f2 * (1.2 + arm) * meta.w;
+                glint = max(glint, f2 * arm * 0.9);
+              }
+            }
+          }
+
+          return vec4(energy, distort, glint, rainShield);
+        }
+
+        // Evaluates background scene 'm' at grid cell 'cell'
+        vec2 sampleMode(int m, vec2 cell, float waveDistort, float rainShield) {
+          float t1 = uTime * 1.35;
+          float t2 = uTime * 0.98;
+          float t3 = uTime * 0.68;
+          float wx = sin(cell.x * 0.052 + t1 + uSeeds.x) * 0.55 + cos(cell.x * 0.025 - t3 + uSeeds.y) * 0.45;
+          float wy = cos(cell.y * 0.07 - t2 + uSeeds.y) * 0.55 + sin(cell.y * 0.033 + t3 + uSeeds.z) * 0.45;
+
+          if (m == 0) {
+            // Mode 0: Multi-Scale Ocean Swells & Swirling Eddies
+            float eddy = 0.5 + 0.5 * sin(cell.x * 0.024 + cos(cell.y * 0.036 - t3) * 1.7 + uSeeds.w)
+                                   * cos(cell.y * 0.028 + t3 * 0.8 + uSeeds.x);
+            float dxPhase = cell.x * 0.045;
+            float dyPhase = cell.y * 0.068;
+            float warpX = wx * (1.0 + eddy * 0.8) + waveDistort;
+            float warpY = wy * (1.0 + (1.0 - eddy) * 0.8) - waveDistort * 0.85;
+
+            float w1 = sin(dxPhase * (0.95 + eddy * 0.45) + (dyPhase - t2 + uSeeds.x) + warpY);
+            float w2 = cos(dxPhase * 0.78 - (dyPhase * 0.75 + t1 + uSeeds.z) * (0.85 + eddy * 0.35) + warpX);
+            float w3 = sin((dxPhase - dyPhase) * 0.68 + t3 + (w1 - w2) * 0.65);
+
+            float ridge = 1.0 - abs(w1 + w2 * 0.88) * 0.52;
+            float caustic = ridge * ridge * (0.64 + 0.36 * w3) * (0.72 + 0.48 * eddy);
+            float density = 0.16 + caustic * 0.54 + (wx * wy + 1.0) * 0.07;
+            float glint = caustic > 0.65 ? (caustic - 0.65) * 1.7 : 0.0;
+            return vec2(density, glint);
+          }
+
+          if (m == 1) {
+            // Mode 1: Multi-Depth Rain with Wind Gusts & Wet Floor Splashes
+            float rainEnergy = 0.0;
+            float splashGlint = 0.0;
+            float floorRow = uGridSize.y - 2.2;
+
+            for (int i = 0; i < MAX_DROPS; i++) {
+              if (i >= uDropCount) break;
+              vec4 dr = uDrops[i]; // x, y, len, amp
+              float dy = dr.y - cell.y;
+              if (dy >= 0.0 && dy <= dr.z) {
+                float xAtRow = dr.x - dy * uWindTilt;
+                float absDx = abs(cell.x - xAtRow);
+                if (absDx < 0.82) {
+                  float along = 1.0 - dy / dr.z;
+                  float wFall = 1.0 - absDx * 1.2;
+                  float streak = along * wFall * dr.w;
+                  rainEnergy = max(rainEnergy, streak);
+                  if (along > 0.76) {
+                    splashGlint = max(splashGlint, (along - 0.76) * 4.2 * wFall * dr.w);
+                  }
+                }
+              }
+            }
+
+            if (rainShield > 0.0) {
+              float pass = 1.0 - rainShield * 0.92;
+              rainEnergy *= pass;
+              splashGlint *= pass;
+            }
+
+            if (cell.y >= floorRow - 4.5) {
+              float absDyFloor = abs(cell.y - floorRow);
+              for (int i = 0; i < MAX_SPLASHES; i++) {
+                if (i >= uSplashCount) break;
+                vec4 sp = uSplashes[i]; // x, prog, power, 0
+                float p = sp.y;
+                float power = sp.z * (1.0 - p);
+                float absDx = abs(cell.x - sp.x);
+
+                if (absDyFloor <= 1.35) {
+                  float ringR = 1.2 + p * 8.8;
+                  float absRingDiff = abs(absDx - ringR);
+                  if (absRingDiff < 1.35) {
+                    float ringVal = (1.0 - absRingDiff * 0.74) * (1.0 - absDyFloor * 0.74) * power * 1.05;
+                    rainEnergy = max(rainEnergy, ringVal);
+                    splashGlint = max(splashGlint, ringVal * 0.88);
+                  }
+                }
+
+                float arcH = sin(p * PI) * 3.5 * sp.z;
+                float arcSpread = 1.0 + p * 4.6;
+                float absDyArc = abs(cell.y - (floorRow - arcH));
+                if (absDyArc < 0.85) {
+                  float absSide = abs(absDx - arcSpread);
+                  if (absSide < 0.85) {
+                    float bead = (1.0 - absSide * 1.15) * (1.0 - absDyArc * 1.15) * power * 1.15;
+                    rainEnergy = max(rainEnergy, bead);
+                    splashGlint = max(splashGlint, bead);
+                  }
+                }
+              }
+            }
+
+            float floorBase = 0.08 + (wx * wy + 1.0) * 0.032;
+            if (cell.y >= floorRow - 0.6) {
+              float puddle = 0.5 + 0.5 * sin(cell.x * 0.13 + uSeeds.x) * cos(cell.x * 0.06 - uTime * 1.6);
+              float shimmer = 0.5 + 0.5 * sin(cell.x * 0.37 + uTime * 4.4 + uSeeds.y);
+              floorBase += 0.10 + puddle * 0.16 + shimmer * 0.12;
+            }
+
+            return vec2(floorBase + rainEnergy, splashGlint);
+          }
+
+          if (m == 2) {
+            // Mode 2: Organic Constellation Clusters & Dual-Focus Interference Rings
+            vec2 delta = vec2(cell.x - uGridSize.x * 0.5, (cell.y - uGridSize.y * 0.5) * 1.85);
+            float distC = length(delta);
+            float angleC = atan(delta.y, delta.x);
+            float asymDist = distC + sin(angleC * 2.0 + t3 + uSeeds.y) * 6.5;
+            float radialWave = 0.5 + 0.5 * sin(asymDist * 0.18 - uTime * 2.9 + uSeeds.x + waveDistort);
+
+            float clusterLattice = 0.5 + 0.5 * sin(cell.x * 1.12 + sin(cell.y * 0.42 + t3) * 1.35 + uSeeds.z)
+                                             * cos(cell.y * 1.78 + cos(cell.x * 0.34 - t2) * 1.35 + uSeeds.w);
+            float macroPatch = 0.55 + 0.45 * sin(cell.x * 0.045 - t3 + uSeeds.x) * cos(cell.y * 0.075 + t2 + uSeeds.y);
+            float pulse = radialWave * (0.45 + 0.55 * clusterLattice) * macroPatch;
+            float density = 0.15 + pulse * 0.72 + clusterLattice * 0.14;
+            float glint = (clusterLattice > 0.76 && radialWave > 0.62) ? (pulse - 0.45) * 1.9 : 0.0;
+            return vec2(density, glint);
+          }
+
+          if (m == 3) {
+            // Mode 3: Multi-Tiered Undulating Aurora Curtains
+            float ridgeCenter = uGridSize.y * (0.46 + 0.22 * sin(cell.x * 0.026 + t3 + uSeeds.x)
+                                                    + 0.12 * cos(cell.x * 0.058 - t2 * 0.7 + uSeeds.z));
+            float distBand = abs(cell.y - ridgeCenter) / max(1.0, uGridSize.y * 0.48);
+            float bandMask = max(0.28, 1.15 - distBand * 0.85);
+
+            float sway = sin(cell.y * 0.032 + uTime * 1.15 + uSeeds.y) * 1.85 + waveDistort * 0.95;
+            float foldX = cell.x * 0.054 + sway + uTime * 0.78;
+            float curtain1 = 0.5 + 0.5 * sin(foldX + uSeeds.x);
+            float curtain2 = 0.5 + 0.5 * cos(foldX * 1.72 - uTime * 0.68 + uSeeds.z);
+            float verticalRay = 0.5 + 0.5 * sin(cell.x * 0.36 + sin(cell.y * 0.08 - uTime * 2.5) * 1.45);
+
+            float ribbon = (curtain1 * curtain1 * 0.48 + curtain2 * verticalRay * 0.34) * bandMask;
+            float glint = ribbon > 0.48 ? (ribbon - 0.48) * 1.85 : 0.0;
+            return vec2(0.14 + ribbon, glint);
+          }
+
+          // Mode 4: Asymmetric Spiral Galaxy & Stardust Eddies
+          vec2 delta = vec2(cell.x - uGridSize.x * 0.5, (cell.y - uGridSize.y * 0.5) * 1.85);
+          float r = length(delta);
+          float angle = atan(delta.y, delta.x);
+          float eddyWarp = sin(cell.x * 0.034 - t2 + uSeeds.y) * cos(cell.y * 0.052 + t3 + uSeeds.z) * 1.35;
+
+          float arm1 = 0.5 + 0.5 * sin(angle * 3.0 + r * 0.115 - uTime * 2.25 + uSeeds.x + eddyWarp + waveDistort);
+          float arm2 = 0.5 + 0.5 * cos(angle * 5.0 - r * 0.085 + uTime * 1.55 + uSeeds.y - eddyWarp * 0.7);
+          float n = hash12(cell + floor(uSeeds.xy * 100.0));
+          float star = n > 0.88 ? (0.5 + 0.5 * sin(uTime * 4.5 + n * 40.0)) * 0.38 : 0.0;
+          float spiral = arm1 * arm1 * 0.48 + arm2 * 0.24 + star;
+          float glint = (spiral > 0.50 ? (spiral - 0.50) * 1.75 : 0.0) + star;
+          return vec2(0.15 + spiral, glint);
+        }
+
+        void main() {
+          vec2 px = vec2(gl_FragCoord.x, uResolution.y - gl_FragCoord.y);
+          vec2 cellPos = px / uCellSize;
+          vec2 cell = floor(cellPos);
+
+          if (cell.x < 0.0 || cell.y < 0.0 || cell.x >= uGridSize.x || cell.y >= uGridSize.y) {
+            discard;
+          }
+
+          vec2 cellCenter = (cell + 0.5) * uCellSize;
+
+          // 1. Scene-specific click bursts
+          vec3 clk = evalClicks(cell, cellCenter);
+          float waveDistort = clk.y;
+
+          // 2. Scene-specific cursor interaction
+          vec4 cur = evalCursor(uTargetMode, cell, cellCenter);
+          float cursorEnergy = cur.x;
+          float cDistort = cur.y;
+          float cursorGlint = cur.z;
+          float rainShield = cur.w;
+
+          bool isBlending = uBlendT < 0.999 && uCurrentMode != uTargetMode;
+          if (isBlending) {
+            vec4 curPrev = evalCursor(uCurrentMode, cell, cellCenter);
+            cursorEnergy = mix(curPrev.x, cursorEnergy, uBlendT);
+            cDistort = mix(curPrev.y, cDistort, uBlendT);
+            cursorGlint = mix(curPrev.z, cursorGlint, uBlendT);
+            rainShield = mix(curPrev.w, rainShield, uBlendT);
+          }
+          waveDistort += cDistort;
+
+          // 3. Background field + spatial morph during scene crossfade
+          vec2 bg = sampleMode(uTargetMode, cell, waveDistort, rainShield);
+          float baseDensity = bg.x;
+          float baseGlint = bg.y;
+          int glyphMode = uTargetMode;
+
+          if (isBlending) {
+            vec2 bgPrev = sampleMode(uCurrentMode, cell, waveDistort, rainShield);
+            baseDensity = mix(bgPrev.x, baseDensity, uBlendT);
+            baseGlint = mix(bgPrev.y, baseGlint, uBlendT);
+            float cellHash = hash12(cell + uSeeds.zw * 37.0);
+            glyphMode = cellHash < uBlendT ? uTargetMode : uCurrentMode;
+          }
+
+          float flicker = sin(cell.x * 1.67 + cell.y * 0.91 + uTime * 2.8) * 0.024;
+          float v = baseDensity + clk.x + cursorEnergy + flicker;
+          if (v <= 0.04) discard;
+          v = min(v, 1.0);
+
+          float shaped = v * (0.64 + 0.36 * v);
+          float idx = floor(shaped * RAMP_LEN);
+          if (idx <= 0.0) discard;
+          idx = min(idx, RAMP_LEN - 1.0);
+
+          float glint = clamp(baseGlint + cursorGlint * 0.8 + clk.z * 0.85, 0.0, 1.0);
+
+          vec2 localUv = fract(cellPos);
+          vec2 atlasUv = vec2(
+            (idx + localUv.x) / RAMP_LEN,
+            (float(glyphMode) + localUv.y) / MODE_COUNT
+          );
+          vec4 c = texture(uAtlas, atlasUv);
+
+          float energy = max(0.0, (idx - 4.0) / (RAMP_LEN - 4.0));
+          float radial = 1.0 - length(localUv - 0.5) * 0.45;
+          float boost = 1.0 + (energy * 0.30 + glint * 0.54) * radial;
+          vec3 litColor = min(vec3(1.0), c.rgb * boost);
+          float alpha = min(1.0, c.a * (1.0 + glint * 0.40)) * uFade;
+
+          fragColor = vec4(litColor * alpha, alpha);
+        }
+      `;
+
+      const compile = (type, src) => {
+        const s = gl.createShader(type);
+        gl.shaderSource(s, src);
+        gl.compileShader(s);
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+          gl.deleteShader(s);
+          return null;
+        }
+        return s;
+      };
+
+      const vs = compile(gl.VERTEX_SHADER, vsSource);
+      const fs = compile(gl.FRAGMENT_SHADER, fsSource);
+      if (vs && fs) {
+        glProgram = gl.createProgram();
+        gl.attachShader(glProgram, vs);
+        gl.attachShader(glProgram, fs);
+        gl.linkProgram(glProgram);
+        gl.deleteShader(vs);
+        gl.deleteShader(fs);
+
+        if (gl.getProgramParameter(glProgram, gl.LINK_STATUS)) {
+          gl.useProgram(glProgram);
+
+          glVao = gl.createVertexArray();
+          gl.bindVertexArray(glVao);
+          glVbo = gl.createBuffer();
+          gl.bindBuffer(gl.ARRAY_BUFFER, glVbo);
+          gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+
+          const aPosLoc = gl.getAttribLocation(glProgram, 'aPos');
+          gl.enableVertexAttribArray(aPosLoc);
+          gl.vertexAttribPointer(aPosLoc, 2, gl.FLOAT, false, 0, 0);
+
+          uResLoc = gl.getUniformLocation(glProgram, 'uResolution');
+          uCellLoc = gl.getUniformLocation(glProgram, 'uCellSize');
+          uGridSizeLoc = gl.getUniformLocation(glProgram, 'uGridSize');
+          uTimeLoc = gl.getUniformLocation(glProgram, 'uTime');
+          uFadeLoc = gl.getUniformLocation(glProgram, 'uFade');
+          uDprLoc = gl.getUniformLocation(glProgram, 'uDpr');
+          uCurrentModeLoc = gl.getUniformLocation(glProgram, 'uCurrentMode');
+          uTargetModeLoc = gl.getUniformLocation(glProgram, 'uTargetMode');
+          uBlendTLoc = gl.getUniformLocation(glProgram, 'uBlendT');
+          uWindTiltLoc = gl.getUniformLocation(glProgram, 'uWindTilt');
+          uSeedsLoc = gl.getUniformLocation(glProgram, 'uSeeds');
+          uSegCountLoc = gl.getUniformLocation(glProgram, 'uSegCount');
+          uSegABLoc = gl.getUniformLocation(glProgram, 'uSegAB');
+          uSegMetaLoc = gl.getUniformLocation(glProgram, 'uSegMeta');
+          uClickCountLoc = gl.getUniformLocation(glProgram, 'uClickCount');
+          uClickPosLoc = gl.getUniformLocation(glProgram, 'uClickPos');
+          uClickParamsLoc = gl.getUniformLocation(glProgram, 'uClickParams');
+          uDropCountLoc = gl.getUniformLocation(glProgram, 'uDropCount');
+          uDropsLoc = gl.getUniformLocation(glProgram, 'uDrops');
+          uSplashCountLoc = gl.getUniformLocation(glProgram, 'uSplashCount');
+          uSplashesLoc = gl.getUniformLocation(glProgram, 'uSplashes');
+
+          gl.uniform1i(gl.getUniformLocation(glProgram, 'uAtlas'), 0);
+          gl.uniform4f(uSeedsLoc, phaseA, phaseB, phaseC, phaseD);
+
+          glAtlasTex = gl.createTexture();
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, glAtlasTex);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        } else {
+          gl.deleteProgram(glProgram);
+          glProgram = null;
+        }
+      }
+
+      // If WebGL2 shader compilation failed on an exotic driver, fall back to Canvas 2D
+      if (!glProgram) {
+        gl = null;
+        ctx2d = canvas.getContext('2d');
+        if (!ctx2d) return;
+      }
+    }
+
+    // Rebuilds the multi-mode glyph texture whenever DPR, size, or CSS theme color changes
+    const rebuildAtlas = () => {
+      const color =
+        getComputedStyle(document.documentElement)
+          .getPropertyValue('--color-fd-primary')
+          .trim() || '#7c3aed';
+
+      atlasCtx.font = fontStr;
+      charWidth = atlasCtx.measureText('M').width || 7.2;
+
+      cellW = Math.max(1, Math.round(charWidth * dpr));
+      cellH = Math.max(1, Math.round(lineHeight * dpr));
+      halfCellW = cellW * 0.5;
+      halfCellH = cellH * 0.5;
+
+      atlas.width = cellW * RAMP_LEN;
+      atlas.height = cellH * MODE_COUNT;
+
+      atlasCtx.clearRect(0, 0, atlas.width, atlas.height);
+      atlasCtx.font = `600 ${fontSize * dpr}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+      atlasCtx.textBaseline = 'middle';
+      atlasCtx.textAlign = 'center';
+      atlasCtx.fillStyle = color;
+
+      // Render each mode's custom character palette into its own row with strict cell clipping
+      for (let m = 0; m < MODE_COUNT; m++) {
+        const modeRamp = MODE_RAMPS[m];
+        const rowY = m * cellH;
+        for (let i = 1; i < RAMP_LEN; i++) {
+          const t = i / (RAMP_LEN - 1);
+          atlasCtx.save();
+          atlasCtx.beginPath();
+          atlasCtx.rect(i * cellW, rowY, cellW, cellH);
+          atlasCtx.clip();
+          atlasCtx.globalAlpha = MIN_ALPHA + Math.pow(t, 1.25) * (MAX_ALPHA - MIN_ALPHA);
+          atlasCtx.fillText(modeRamp[i], i * cellW + halfCellW, rowY + halfCellH);
+          atlasCtx.restore();
+        }
+      }
+      atlasCtx.globalAlpha = 1;
+
+      if (gl) {
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, glAtlasTex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, atlas);
+      }
+    };
+
+    // 3-layer depth raindrop & floor splash simulation pools (Mode 1)
+    const dropX = new Float32Array(MAX_DROPS);
+    const dropY = new Float32Array(MAX_DROPS);
+    const dropVy = new Float32Array(MAX_DROPS);
+    const dropLen = new Float32Array(MAX_DROPS);
+    const dropAmp = new Float32Array(MAX_DROPS);
+    const dropUniformBuf = new Float32Array(MAX_DROPS * 4);
+    let activeDropCount = 0;
+
+    const splashX = new Float32Array(MAX_SPLASHES);
+    const splashBorn = new Float32Array(MAX_SPLASHES);
+    const splashLife = new Float32Array(MAX_SPLASHES);
+    const splashPower = new Float32Array(MAX_SPLASHES);
+    const splashUniformBuf = new Float32Array(MAX_SPLASHES * 4);
+    let splashCursor = 0;
+    let currentWindTilt = 0.15;
+
+    // Spawns a floor splash ripple + upward droplets at column x
+    const spawnSplash = (x, now, power) => {
+      const idx = splashCursor;
+      splashCursor = (splashCursor + 1) % MAX_SPLASHES;
+      splashX[idx] = x;
+      splashBorn[idx] = now;
+      splashLife[idx] = 0.34 + Math.random() * 0.18;
+      splashPower[idx] = power;
+    };
+
+    // Assigns varied depth-layer properties (foreground heavy, midground, background mist)
+    const resetDrop = (i, randomY) => {
+      const tier = i % 10;
+      dropX[i] = Math.random() * cols;
+      dropY[i] = randomY ? Math.random() * rows : -Math.random() * 10;
+
+      if (tier < 3) {
+        dropVy[i] = 60 + Math.random() * 24;
+        dropLen[i] = 4.8 + Math.random() * 3.4;
+        dropAmp[i] = 0.92 + Math.random() * 0.32;
+      } else if (tier < 7) {
+        dropVy[i] = 40 + Math.random() * 18;
+        dropLen[i] = 3.0 + Math.random() * 2.2;
+        dropAmp[i] = 0.64 + Math.random() * 0.26;
+      } else {
+        dropVy[i] = 24 + Math.random() * 12;
+        dropLen[i] = 1.6 + Math.random() * 1.4;
+        dropAmp[i] = 0.36 + Math.random() * 0.2;
+      }
+    };
+
+    const initRainPool = () => {
+      if (!cols || !rows) return;
+      activeDropCount = Math.min(MAX_DROPS, Math.max(32, (cols * 0.45) | 0));
+      for (let i = 0; i < activeDropCount; i++) {
+        resetDrop(i, true);
+      }
+      splashBorn.fill(-10);
+    };
+
+    const stepRain = (dt, time) => {
+      const floorRow = rows - 2.2;
+      if (floorRow <= 2) return;
+
+      for (let i = 0; i < activeDropCount; i++) {
+        const vy = dropVy[i];
+        dropY[i] += vy * dt;
+        dropX[i] += vy * currentWindTilt * dt;
+
+        if (dropX[i] >= cols) dropX[i] -= cols;
+        else if (dropX[i] < 0) dropX[i] += cols;
+
+        if (dropY[i] >= floorRow) {
+          if (dropAmp[i] > 0.5) {
+            spawnSplash(dropX[i], time, dropAmp[i]);
+          }
+          resetDrop(i, false);
+        }
+      }
+    };
+
+    // Cache bounding rect and update on scroll/resize to avoid layout thrashing
+    let cachedRect = canvas.getBoundingClientRect();
+    const updateRect = () => {
+      cachedRect = canvas.getBoundingClientRect();
+    };
+    window.addEventListener('scroll', updateRect, { passive: true, signal });
+
+    // Convert viewport pointer coordinates into internal canvas buffer pixel space
+    const toCanvasPoint = (event) => {
+      const rect = cachedRect;
+      if (!rect.width || !rect.height) return null;
+      const rx = event.clientX - rect.left;
+      const ry = event.clientY - rect.top;
+      if (rx < 0 || ry < 0 || rx > rect.width || ry > rect.height) return null;
+      return {
+        x: (rx / rect.width) * canvas.width,
+        y: (ry / rect.height) * canvas.height,
+      };
+    };
+
+    // Compact scene-specific click event pool
+    const clickMode = new Int32Array(MAX_CLICKS);
+    const clickX = new Float32Array(MAX_CLICKS);
+    const clickY = new Float32Array(MAX_CLICKS);
+    const clickBorn = new Float32Array(MAX_CLICKS);
+    const clickDur = new Float32Array(MAX_CLICKS);
+    const clickSeed = new Float32Array(MAX_CLICKS);
+    const clickParamA = new Float32Array(MAX_CLICKS);
+    const clickParamB = new Float32Array(MAX_CLICKS);
+    const clickPosUniformBuf = new Float32Array(MAX_CLICKS * 4);
+    const clickParamsUniformBuf = new Float32Array(MAX_CLICKS * 4);
+    clickBorn.fill(-100);
+    let clickCursor = 0;
+
+    // Spawns a compact, randomized, mode-specific click burst at canvas coordinates (x, y)
+    const triggerClickEffect = (x, y, now) => {
+      const idx = clickCursor;
+      clickCursor = (clickCursor + 1) % MAX_CLICKS;
+      const mode = targetMode;
+
+      clickMode[idx] = mode;
+      clickX[idx] = x;
+      clickY[idx] = y;
+      clickBorn[idx] = now;
+      clickSeed[idx] = Math.random() * Math.PI * 2;
+
+      if (mode === 0) {
+        // Waves: compact elliptical 3-crest wave packet
+        clickDur[idx] = 1.25;
+        clickParamA[idx] = 0.72 + Math.random() * 0.56; // Aspect ratio
+        clickParamB[idx] = 2.8 + Math.random() * 1.4; // Wave crest spacing
+      } else if (mode === 1) {
+        // Rain: compact localized lightning strike + 3 floor splashes below
+        clickDur[idx] = 0.42;
+        clickParamA[idx] = (Math.random() - 0.5) * 44 * dpr; // Top entry offset
+        clickParamB[idx] = 0.8 + Math.random() * 0.4; // Intensity
+        if (cellW > 0) {
+          const col = x / cellW;
+          for (let s = -1; s <= 1; s++) {
+            spawnSplash(col + s * 1.6 + (Math.random() - 0.5) * 0.8, now + Math.abs(s) * 0.04, 1.0 - Math.abs(s) * 0.2);
+          }
+        }
+      } else if (mode === 2) {
+        // Dots: compact rotating starburst
+        clickDur[idx] = 1.15;
+        clickParamA[idx] = 105 * dpr + Math.random() * 25 * dpr; // Max radius (~105..130px)
+        clickParamB[idx] = Math.random() < 0.5 ? 1 : -1; // Spin direction
+      } else if (mode === 3) {
+        // Aurora: compact vertical curtain burst
+        clickDur[idx] = 1.2;
+        clickParamA[idx] = 78 * dpr + Math.random() * 34 * dpr; // Vertical half-height
+        clickParamB[idx] = 68 * dpr + Math.random() * 28 * dpr; // Horizontal half-spread
+      } else {
+        // Vortex: compact local whirlpool singularity
+        clickDur[idx] = 1.15;
+        clickParamA[idx] = Math.random() < 0.5 ? 1 : -1; // Spin handedness
+        clickParamB[idx] = 82 * dpr + Math.random() * 28 * dpr; // Radius (~82..110px)
+      }
+    };
+
+    // Interactive pointer state: supports isolated touch strokes without cross-tap bridges
+    const nodes = [];
+    const segABUniformBuf = new Float32Array(MAX_SEGS * 4);
+    const segMetaUniformBuf = new Float32Array(MAX_SEGS * 4);
+    let activePointerId = null;
+    let targetPointer = null;
+    let smoothPointer = null;
+    let velX = 0;
+    let velY = 0;
+
+    const startStroke = (pt, now) => {
+      targetPointer = pt;
+      smoothPointer = { x: pt.x, y: pt.y };
+      nodes.push({ x: pt.x, y: pt.y, born: now, speed: 0, breakBefore: true });
+      if (nodes.length > MAX_SEGS) nodes.shift();
+    };
+
+    const endStroke = (pointerId) => {
+      if (activePointerId !== null && pointerId !== undefined && pointerId !== activePointerId) {
+        return;
+      }
+      activePointerId = null;
+      targetPointer = null;
+      smoothPointer = null;
+    };
+
     document.addEventListener(
       'pointerdown',
       (event) => {
         if (paused) return;
-        const point = inside(event);
-        if (!point) return;
-        ripples.push({ ...point, born: performance.now() / 1000 });
-        if (ripples.length > 6) ripples.shift();
+        if (activePointerId !== null && event.pointerId !== activePointerId) return;
+
+        updateRect();
+        const pt = toCanvasPoint(event);
+        if (!pt) return;
+
+        activePointerId = event.pointerId;
+        const now = performance.now() * 0.001;
+        startStroke(pt, now);
+        triggerClickEffect(pt.x, pt.y, now);
       },
-      { signal },
+      { passive: true, signal },
     );
 
-    // Dragging across the field leaves a short-lived trail of denser cells,
-    // plus a spark that stays exactly under the pointer.
-    const trail = [];
-    let pointer = null;
-    let lastMove = 0;
     document.addEventListener(
       'pointermove',
       (event) => {
-        pointer = inside(event);
-        if (paused || !pointer) return;
-        const now = performance.now();
-        if (now - lastMove < 30) return;
-        lastMove = now;
-        trail.push({ ...pointer, born: now / 1000 });
-        if (trail.length > 16) trail.shift();
+        if (activePointerId !== null && event.pointerId !== activePointerId) return;
+
+        const isTouch = event.pointerType === 'touch';
+        if (isTouch && activePointerId === null) {
+          updateRect();
+        }
+
+        const pt = toCanvasPoint(event);
+        if (paused || !pt) {
+          if (!isTouch) {
+            targetPointer = null;
+            smoothPointer = null;
+          }
+          return;
+        }
+
+        const now = performance.now() * 0.001;
+
+        if (isTouch && activePointerId === null) {
+          activePointerId = event.pointerId;
+          startStroke(pt, now);
+          return;
+        }
+
+        targetPointer = pt;
+        const last = nodes[nodes.length - 1];
+        if (!smoothPointer || !last) {
+          startStroke(pt, now);
+          return;
+        }
+
+        const dx = pt.x - last.x;
+        const dy = pt.y - last.y;
+        const dist = Math.hypot(dx, dy);
+
+        if (dist > 180 * dpr) {
+          startStroke(pt, now);
+          return;
+        }
+
+        if (dist >= 3 * dpr) {
+          const dt = Math.max(0.004, now - last.born);
+          const speed = Math.min(2.5, (dist / dpr) / (dt * 900));
+          nodes.push({ x: pt.x, y: pt.y, born: now, speed, breakBefore: false });
+          if (nodes.length > MAX_SEGS) nodes.shift();
+
+          if (targetMode === 1 && speed > 0.85 && cellW > 0 && Math.random() < 0.35) {
+            spawnSplash(pt.x / cellW + (Math.random() - 0.5) * 4, now, 0.72);
+          }
+        }
       },
-      { signal },
+      { passive: true, signal },
     );
 
-    const draw = (time) => {
-      if (!width || !height) return;
-      ctx.clearRect(0, 0, width, height);
-
-      const fontSize = 12;
-      const lineHeight = 14;
-      ctx.font = `${fontSize}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
-      ctx.textBaseline = 'top';
-      // The real advance, not an assumed 0.6em: the platform's monospace can
-      // differ, and every cell would drift from the intended position.
-      const charWidth = ctx.measureText('M').width;
-      const cols = Math.ceil(width / charWidth);
-      const rows = Math.ceil(height / lineHeight);
-      const reach = Math.min(width, height);
-
-      const centers = blobs.map((blob) => ({
-        x: (blob.cx + blob.ax * Math.sin(time * blob.sx + blob.px)) * cols * charWidth,
-        y: (blob.cy + blob.ay * Math.cos(time * blob.sy + blob.py)) * rows * lineHeight,
-        r2: (blob.r * reach) ** 2,
-      }));
-
-      for (let i = ripples.length - 1; i >= 0; i--) {
-        if (time - ripples[i].born > 2.5) ripples.splice(i, 1);
-      }
-      const rings = ripples.map((ripple) => {
-        const age = time - ripple.born;
-        const radius = 24 + age * 170;
-        return {
-          x: ripple.x,
-          y: ripple.y,
-          r2: radius * radius,
-          width: 60 + age * 50,
-          strength: Math.max(0, 1 - age / 2.5),
-        };
-      });
-
-      for (let i = trail.length - 1; i >= 0; i--) {
-        if (time - trail[i].born > 0.9) trail.splice(i, 1);
-      }
-      const sparks = trail.map((spark) => ({
-        x: spark.x,
-        y: spark.y,
-        strength: Math.max(0, 1 - (time - spark.born) / 0.9),
-      }));
-      if (pointer) sparks.push({ x: pointer.x, y: pointer.y, strength: 1 });
-
-      ctx.fillStyle =
-        getComputedStyle(document.documentElement).getPropertyValue('--color-fd-primary').trim() ||
-        '#7c3aed';
-      ctx.globalAlpha = 0.14;
-
-      for (let y = 0; y < rows; y++) {
-        let line = '';
-        for (let x = 0; x < cols; x++) {
-          // Domain warp: the grid itself flows, so characters travel across
-          // cells instead of only lighting up where a blob passes.
-          const rawX = x * charWidth;
-          const rawY = y * lineHeight;
-          const px = (x + Math.sin(y * 0.08 + time * 0.6) * 4) * charWidth;
-          const py = (y + Math.cos(x * 0.06 - time * 0.5) * 3) * lineHeight;
-
-          // A continuous flowing base covers the whole page, so the field is a
-          // background and not a few islands of characters.
-          const base =
-            0.16 +
-            0.12 * Math.sin(px * 0.012 + time * 0.4) * Math.cos(py * 0.016 - time * 0.3) +
-            0.08 * Math.sin((px + py) * 0.008 + time * 0.6);
-          let density = Math.max(0, base);
-
-          for (const center of centers) {
-            const dx = px - center.x;
-            const dy = py - center.y;
-            const falloff = 1 - (dx * dx + dy * dy) / center.r2;
-            if (falloff > 0) density += falloff;
-          }
-          // Pointer reactions use the unwarped position, so they sit exactly
-          // under the cursor instead of drifting with the texture.
-          for (const ring of rings) {
-            const dx = rawX - ring.x;
-            const dy = rawY - ring.y;
-            const band = 1 - Math.abs(dx * dx + dy * dy - ring.r2) / (ring.width * ring.width);
-            if (band > 0) density += band * ring.strength * 1.5;
-          }
-          for (const spark of sparks) {
-            const dx = rawX - spark.x;
-            const dy = rawY - spark.y;
-            const glow = 1 - (dx * dx + dy * dy) / 3600;
-            if (glow > 0) density += glow * spark.strength * 0.9;
-          }
-
-          // A fine flicker keeps single characters alive between blob passes.
-          const flicker = Math.sin(x * 1.7 + y * 0.9 + time * 2.3) * 0.04;
-          const level = Math.pow(Math.min(1, Math.max(0, density + flicker)), 1.9);
-          line += ramp[Math.min(ramp.length - 1, Math.floor(level * ramp.length))];
+    document.addEventListener('pointerup', (event) => endStroke(event.pointerId), {
+      passive: true,
+      signal,
+    });
+    document.addEventListener('pointercancel', (event) => endStroke(event.pointerId), {
+      passive: true,
+      signal,
+    });
+    document.addEventListener(
+      'pointerleave',
+      (event) => {
+        if (event.pointerType !== 'touch') {
+          endStroke(event.pointerId);
         }
-        ctx.fillText(line, 0, y * lineHeight);
+      },
+      { passive: true, signal },
+    );
+
+    // Lightweight Canvas 2D fallback renderer (used only when WebGL2 is unavailable)
+    const drawFallback2D = (time, fadeIn) => {
+      if (!ctx2d) return;
+      ctx2d.clearRect(0, 0, canvas.width, canvas.height);
+      ctx2d.globalAlpha = fadeIn;
+      const modeRow = targetMode * cellH;
+      for (let y = 0; y < rows; y += 2) {
+        const dstY = y * cellH;
+        for (let x = 0; x < cols; x += 2) {
+          const v = 0.35 + 0.3 * Math.sin(x * 0.08 + time * 1.4 + phaseA) * Math.cos(y * 0.1 - time * 1.1 + phaseB);
+          const idx = Math.max(1, Math.min(RAMP_LEN - 1, (v * RAMP_LEN) | 0));
+          ctx2d.drawImage(atlas, idx * cellW, modeRow, cellW, cellH, x * cellW, dstY, cellW, cellH);
+        }
       }
-      ctx.globalAlpha = 1;
+      ctx2d.globalAlpha = 1;
     };
 
+    const draw = (time) => {
+      if (!width || !height || !cols || !rows) return;
+
+      const dt = Math.min(0.05, Math.max(0.001, time - lastFrameTime));
+      lastFrameTime = time;
+
+      // Smooth fade-in on initial load
+      const fadeIn = Math.min(1, (time - bootTime) * 2.2);
+
+      // Handle automatic smooth crossfading between visual modes
+      if (autoCycle && time - lastModeSwitch >= MODE_HOLD_SECONDS) {
+        currentMode = targetMode;
+        targetMode = (targetMode + 1 + ((Math.random() * (MODE_COUNT - 1)) | 0)) % MODE_COUNT;
+        modeBlend = 0;
+        lastModeSwitch = time;
+      }
+      if (modeBlend < 1) {
+        modeBlend = Math.min(1, (time - lastModeSwitch) / MODE_FADE_SECONDS);
+      }
+      const blendT = modeBlend * modeBlend * (3 - 2 * modeBlend);
+      const isBlending = blendT < 0.999 && currentMode !== targetMode;
+
+      // Advance raindrop & wind-gust physics whenever rain mode is active or crossfading
+      const rainActive = targetMode === 1 || (isBlending && currentMode === 1);
+      if (rainActive) {
+        currentWindTilt = 0.15 + Math.sin(time * 0.42 + phaseC) * 0.09;
+        stepRain(dt, time);
+      }
+
+      // Frame-rate-independent exponential pointer smoothing (silky at 60Hz, 165Hz, 240Hz+)
+      if (targetPointer && smoothPointer) {
+        const prevX = smoothPointer.x;
+        const prevY = smoothPointer.y;
+        const follow = 1 - Math.exp(-26 * dt);
+        smoothPointer.x += (targetPointer.x - prevX) * follow;
+        smoothPointer.y += (targetPointer.y - prevY) * follow;
+        velX = velX * 0.72 + (smoothPointer.x - prevX) * 0.28;
+        velY = velY * 0.72 + (smoothPointer.y - prevY) * 0.28;
+      } else if (!targetPointer) {
+        smoothPointer = null;
+        velX *= 0.85;
+        velY *= 0.85;
+      }
+
+      if (!gl) {
+        drawFallback2D(time, fadeIn);
+        return;
+      }
+
+      // Pack active pointer trail segments into uniform buffers
+      while (nodes.length > 0 && time - nodes[0].born > 0.6) {
+        nodes.shift();
+      }
+
+      let segCount = 0;
+      const baseTrailR = 36 * dpr;
+
+      for (let i = 0; i < nodes.length && segCount < MAX_SEGS - 1; i++) {
+        const b = nodes[i];
+        const age = time - b.born;
+        const life = Math.max(0, 1 - age / 0.6);
+        const radius = baseTrailR * (0.55 + life * 0.55);
+
+        if (i === 0 || b.breakBefore) {
+          const next = nodes[i + 1];
+          if ((!next || next.breakBefore) && !smoothPointer) {
+            const o = segCount << 2;
+            segABUniformBuf[o] = b.x;
+            segABUniformBuf[o + 1] = b.y;
+            segABUniformBuf[o + 2] = b.x;
+            segABUniformBuf[o + 3] = b.y;
+            segMetaUniformBuf[o] = 0;
+            segMetaUniformBuf[o + 1] = 1 / (radius * radius);
+            segMetaUniformBuf[o + 2] = life * life * 0.82;
+            segMetaUniformBuf[o + 3] = life * 0.9;
+            segCount++;
+          }
+          continue;
+        }
+
+        const a = nodes[i - 1];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const len2 = dx * dx + dy * dy;
+        const o = segCount << 2;
+
+        segABUniformBuf[o] = a.x;
+        segABUniformBuf[o + 1] = a.y;
+        segABUniformBuf[o + 2] = b.x;
+        segABUniformBuf[o + 3] = b.y;
+        segMetaUniformBuf[o] = len2 > 0.0001 ? 1 / len2 : 0;
+        segMetaUniformBuf[o + 1] = 1 / (radius * radius);
+        segMetaUniformBuf[o + 2] = life * life * (0.62 + b.speed * 0.25);
+        segMetaUniformBuf[o + 3] = life * (0.8 + b.speed * 0.65);
+        segCount++;
+      }
+
+      if (smoothPointer && segCount < MAX_SEGS) {
+        const last = nodes[nodes.length - 1] || smoothPointer;
+        const headR = 44 * dpr;
+        const dx = smoothPointer.x - last.x;
+        const dy = smoothPointer.y - last.y;
+        const len2 = dx * dx + dy * dy;
+        const speedBoost = Math.min(0.4, Math.hypot(velX, velY) * 0.015);
+        const o = segCount << 2;
+
+        segABUniformBuf[o] = last.x;
+        segABUniformBuf[o + 1] = last.y;
+        segABUniformBuf[o + 2] = smoothPointer.x;
+        segABUniformBuf[o + 3] = smoothPointer.y;
+        segMetaUniformBuf[o] = len2 > 0.0001 ? 1 / len2 : 0;
+        segMetaUniformBuf[o + 1] = 1 / (headR * headR);
+        segMetaUniformBuf[o + 2] = 1.08 + speedBoost;
+        segMetaUniformBuf[o + 3] = 1.3;
+        segCount++;
+      }
+
+      // Pack active scene-specific clicks into uniform buffers
+      let clickCount = 0;
+      for (let i = 0; i < MAX_CLICKS; i++) {
+        const age = time - clickBorn[i];
+        const dur = clickDur[i];
+        if (age < 0 || age >= dur) continue;
+        const o = clickCount << 2;
+        clickPosUniformBuf[o] = clickX[i];
+        clickPosUniformBuf[o + 1] = clickY[i];
+        clickPosUniformBuf[o + 2] = age;
+        clickPosUniformBuf[o + 3] = dur;
+        clickParamsUniformBuf[o] = clickMode[i];
+        clickParamsUniformBuf[o + 1] = clickSeed[i];
+        clickParamsUniformBuf[o + 2] = clickParamA[i];
+        clickParamsUniformBuf[o + 3] = clickParamB[i];
+        clickCount++;
+      }
+
+      // Upload lightweight uniform arrays and execute single full-screen GPU draw call
+      gl.uniform1f(uTimeLoc, time);
+      gl.uniform1f(uFadeLoc, fadeIn);
+      gl.uniform1f(uDprLoc, dpr);
+      gl.uniform1i(uCurrentModeLoc, currentMode);
+      gl.uniform1i(uTargetModeLoc, targetMode);
+      gl.uniform1f(uBlendTLoc, blendT);
+      gl.uniform1f(uWindTiltLoc, currentWindTilt);
+
+      gl.uniform1i(uSegCountLoc, segCount);
+      if (segCount > 0) {
+        gl.uniform4fv(uSegABLoc, segABUniformBuf);
+        gl.uniform4fv(uSegMetaLoc, segMetaUniformBuf);
+      }
+
+      gl.uniform1i(uClickCountLoc, clickCount);
+      if (clickCount > 0) {
+        gl.uniform4fv(uClickPosLoc, clickPosUniformBuf);
+        gl.uniform4fv(uClickParamsLoc, clickParamsUniformBuf);
+      }
+
+      if (rainActive) {
+        for (let i = 0; i < activeDropCount; i++) {
+          const o = i << 2;
+          dropUniformBuf[o] = dropX[i];
+          dropUniformBuf[o + 1] = dropY[i];
+          dropUniformBuf[o + 2] = dropLen[i];
+          dropUniformBuf[o + 3] = dropAmp[i];
+        }
+        gl.uniform1i(uDropCountLoc, activeDropCount);
+        gl.uniform4fv(uDropsLoc, dropUniformBuf);
+
+        let spCount = 0;
+        for (let i = 0; i < MAX_SPLASHES; i++) {
+          const age = time - splashBorn[i];
+          if (age >= 0 && age < splashLife[i]) {
+            const o = spCount << 2;
+            splashUniformBuf[o] = splashX[i];
+            splashUniformBuf[o + 1] = age / splashLife[i];
+            splashUniformBuf[o + 2] = splashPower[i];
+            splashUniformBuf[o + 3] = 0;
+            spCount++;
+          }
+        }
+        gl.uniform1i(uSplashCountLoc, spCount);
+        if (spCount > 0) {
+          gl.uniform4fv(uSplashesLoc, splashUniformBuf);
+        }
+      } else {
+        gl.uniform1i(uDropCountLoc, 0);
+        gl.uniform1i(uSplashCountLoc, 0);
+      }
+
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    };
+
+    // Recomputes canvas dimensions, DPR scaling, glyph atlas, and GPU viewport on resize
     const resize = () => {
-      const rect = mount.getBoundingClientRect();
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      width = rect.width;
-      height = rect.height;
-      canvas.width = Math.floor(width * dpr);
-      canvas.height = Math.floor(height * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      if (paused) draw(performance.now() / 1000);
+      updateRect();
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      width = cachedRect.width;
+      height = cachedRect.height;
+      canvas.width = Math.max(1, Math.round(width * dpr));
+      canvas.height = Math.max(1, Math.round(height * dpr));
+
+      rebuildAtlas();
+
+      cols = Math.ceil(canvas.width / cellW);
+      rows = Math.ceil(canvas.height / cellH);
+
+      initRainPool();
+
+      if (gl) {
+        gl.viewport(0, 0, canvas.width, canvas.height);
+        gl.uniform2f(uResLoc, canvas.width, canvas.height);
+        gl.uniform2f(uCellLoc, cellW, cellH);
+        gl.uniform2f(uGridSizeLoc, cols, rows);
+      }
+
+      if (paused) draw(performance.now() * 0.001);
     };
 
+    // Uncapped requestAnimationFrame loop locked to the monitor's native refresh rate
     const loop = (now) => {
       rafId = requestAnimationFrame(loop);
       if (paused || document.hidden) return;
-      if (now - last < 1000 / 24) return;
-      last = now;
-      draw(now / 1000);
+      draw(now * 0.001);
     };
 
     const setPaused = (value) => {
@@ -205,24 +1304,55 @@
         toggle.textContent = paused ? toggle.dataset.playLabel : toggle.dataset.pauseLabel;
         toggle.setAttribute('aria-pressed', String(paused));
       }
-      if (paused) draw(performance.now() / 1000);
+      if (paused) {
+        lastFrameTime = performance.now() * 0.001;
+        draw(lastFrameTime);
+      }
     };
 
     toggle?.addEventListener('click', () => setPaused(!paused), { signal });
     motionQuery.addEventListener('change', (event) => setPaused(event.matches), { signal });
 
-    const observer = new ResizeObserver(resize);
-    observer.observe(mount);
+    // Rebuild glyph colors automatically when switching between light and dark themes
+    const themeObserver = new MutationObserver(rebuildAtlas);
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['class', 'data-theme', 'style'],
+    });
+
+    const resizeObserver = new ResizeObserver(resize);
+    resizeObserver.observe(mount);
+
     resize();
     setPaused(paused);
     rafId = requestAnimationFrame(loop);
 
+    // Full cleanup hook invoked before Astro swaps pages or re-mounts the component
     stop = () => {
       controller.abort();
       cancelAnimationFrame(rafId);
-      observer.disconnect();
+      resizeObserver.disconnect();
+      themeObserver.disconnect();
+      if (gl) {
+        gl.deleteTexture(glAtlasTex);
+        gl.deleteBuffer(glVbo);
+        gl.deleteVertexArray(glVao);
+        gl.deleteProgram(glProgram);
+      }
     };
   };
 
+  // Boot on Astro navigation and also on standard DOM load if used outside Astro view transitions
   document.addEventListener('astro:page-load', boot);
+  if (document.readyState === 'loading') {
+    document.addEventListener(
+      'DOMContentLoaded',
+      () => {
+        if (!stop) boot();
+      },
+      { once: true },
+    );
+  } else if (!stop) {
+    boot();
+  }
 </script>
