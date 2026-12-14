@@ -28,10 +28,91 @@ html {
 }
 
 /*
- * Flowing ASCII texture for the home page. The characters are the product's own
- * medium (a text messenger); the canvas script animates the field itself.
+ * Home background, in the same language as the profile header in the app:
+ * blurred colour blobs drifting on unrelated sine-ish paths, dimmed, with the
+ * ASCII field as a faint texture over them.
  */
+.mesh {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.mesh-blob {
+  position: absolute;
+  width: 65vmax;
+  height: 65vmax;
+  border-radius: 50%;
+  filter: blur(64px);
+  opacity: 0.32;
+  animation: mesh-drift var(--duration, 26s) ease-in-out infinite alternate;
+  animation-delay: var(--delay, 0s);
+  will-change: transform;
+}
+
+.mesh-blob-a {
+  top: -30%;
+  left: -15%;
+  background: radial-gradient(circle, #7c3aed 0%, transparent 65%);
+  --duration: 26s;
+}
+
+.mesh-blob-b {
+  top: 10%;
+  right: -25%;
+  background: radial-gradient(circle, #f472b6 0%, transparent 65%);
+  --duration: 34s;
+  --delay: -9s;
+  opacity: 0.22;
+}
+
+.mesh-blob-c {
+  bottom: -35%;
+  left: 10%;
+  background: radial-gradient(circle, #cdbdff 0%, transparent 65%);
+  --duration: 30s;
+  --delay: -14s;
+}
+
+.mesh-blob-d {
+  top: -15%;
+  left: 45%;
+  background: radial-gradient(circle, #a78bfa 0%, transparent 65%);
+  --duration: 38s;
+  --delay: -20s;
+  opacity: 0.24;
+}
+
+.is-paused .mesh-blob {
+  animation-play-state: paused;
+}
+
+@keyframes mesh-drift {
+  0% {
+    transform: translate3d(-8%, -4%, 0) scale(1);
+  }
+
+  50% {
+    transform: translate3d(7%, 6%, 0) scale(1.18);
+  }
+
+  100% {
+    transform: translate3d(-3%, 9%, 0) scale(0.94);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mesh-blob {
+    animation: none;
+  }
+}
+
+.dark .mesh-blob {
+  opacity: 0.45;
+}
+
 .ascii-canvas {
+  position: relative;
   display: block;
   width: 100%;
   height: 100%;
