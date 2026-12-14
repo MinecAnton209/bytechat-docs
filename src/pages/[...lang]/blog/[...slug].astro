@@ -1,0 +1,54 @@
+---
+import type { GetStaticPaths, InferGetStaticPropsType } from 'astro';
+import { render } from 'astro:content';
+import Layout from '@/layouts/Layout.astro';
+import { Home } from '@/components/home';
+import { i18n } from '@/lib/i18n';
+import { getAllPosts, getPost, postSlug } from '@/lib/blog';
+
+export const prerender = true;
+
+export const getStaticPaths = (async () => {
+  const posts = await getAllPosts();
+  const slugs = [...new Set(posts.map(postSlug))];
+  const paths = [];
+  for (const lang of i18n.languages) {
+    for (const slug of slugs) {
+      const post = await getPost(lang, slug);
+      if (post) paths.push({ params: { lang: lang === i18n.defaultLanguage ? undefined : lang, slug }, props: { lang, post } });
+    }
+  }
+  return paths;
+}) satisfies GetStaticPaths;
+
+type Props = InferGetStaticPropsType<typeof getStaticPaths>;
+
+const { lang, post } = Astro.props;
+const { Content } = await render(post);
+const postLang = post.id.split('/')[0];
+const dateFormat = new Intl.DateTimeFormat(lang === 'ru' ? 'ru-RU' : 'en-US', { dateStyle: 'long' });
+const prefix = lang === i18n.defaultLanguage ? '' : `/${lang}`;
+const untranslated = postLang !== lang;
+---
+
+<Layout lang={lang} title={post.data.title} description={post.data.description}>
+  <Home client:load lang={lang} pathname={Astro.url.pathname} params={Astro.params}>
+    <main class="mx-auto w-full max-w-2xl flex-1 px-4 py-12">
+      <a class="text-sm text-fd-muted-foreground hover:text-fd-foreground" href={`${prefix}/blog`}>
+        {lang === 'ru' ? '← Блог' : '← Blog'}
+      </a>
+      <h1 class="mt-4 text-3xl font-bold">{post.data.title}</h1>
+      <time class="mt-2 block text-sm text-fd-muted-foreground" datetime={post.data.date.toISOString()}>
+        {dateFormat.format(post.data.date)}
+      </time>
+      {untranslated && (
+        <p class="mt-4 rounded-lg border border-fd-border bg-fd-muted px-4 py-3 text-sm text-fd-muted-foreground">
+          {lang === 'ru' ? 'Этот пост пока доступен только на английском.' : 'This post is only available in English.'}
+        </p>
+      )}
+      <article class="prose mt-8 max-w-none">
+        <Content />
+      </article>
+    </main>
+  </Home>
+</Layout>

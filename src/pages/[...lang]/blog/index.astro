@@ -1,0 +1,78 @@
+---
+import type { GetStaticPaths, InferGetStaticPropsType } from 'astro';
+import Layout from '@/layouts/Layout.astro';
+import { Home } from '@/components/home';
+import { i18n } from '@/lib/i18n';
+import { getPosts } from '@/lib/blog';
+
+export const prerender = true;
+
+export const getStaticPaths = (() =>
+  i18n.languages.map((lang) => ({
+    params: { lang: lang === i18n.defaultLanguage ? undefined : lang },
+    props: { lang },
+  }))) satisfies GetStaticPaths;
+
+type Props = InferGetStaticPropsType<typeof getStaticPaths>;
+
+const { lang } = Astro.props;
+const posts = await getPosts(lang);
+const dateFormat = new Intl.DateTimeFormat(lang === 'ru' ? 'ru-RU' : 'en-US', {
+  dateStyle: 'long',
+});
+const copy =
+  lang === 'ru'
+    ? {
+        title: 'Блог',
+        description: 'Новости и заметки о ByteChat.',
+        heading: 'Блог',
+        lede: 'Что происходит в ByteChat и что мы строим дальше.',
+        empty: 'Постов пока нет. Первый уже на подходе.',
+        other: 'English',
+        otherHref: '/blog',
+      }
+    : {
+        title: 'Blog',
+        description: 'News and notes about ByteChat.',
+        heading: 'Blog',
+        lede: 'What is happening in ByteChat and what we are building next.',
+        empty: 'No posts yet. The first one is on its way.',
+        other: 'Русский',
+        otherHref: '/ru/blog',
+      };
+---
+
+<Layout lang={lang} title={copy.title} description={copy.description}>
+  <Home client:load lang={lang} pathname={Astro.url.pathname} params={Astro.params}>
+    <main class="mx-auto w-full max-w-2xl flex-1 px-4 py-12">
+      <div class="flex items-baseline justify-between gap-4">
+        <h1 class="text-2xl font-bold">{copy.heading}</h1>
+        <a class="text-sm text-fd-muted-foreground hover:text-fd-foreground" href={copy.otherHref}>
+          {copy.other}
+        </a>
+      </div>
+      <p class="mt-1 text-fd-muted-foreground">{copy.lede}</p>
+      {
+        posts.length === 0 ? (
+          <p class="mt-10 text-fd-muted-foreground">{copy.empty}</p>
+        ) : (
+          <ul class="mt-10 flex flex-col gap-8">
+            {posts.map((post) => (
+              <li>
+                <time class="text-xs text-fd-muted-foreground" datetime={post.data.date.toISOString()}>
+                  {dateFormat.format(post.data.date)}
+                </time>
+                <h2 class="mt-1 text-lg font-semibold">
+                  <a href={`${lang === i18n.defaultLanguage ? '' : `/${lang}`}/blog/${post.id.split('/').slice(1).join('/')}`}>
+                    {post.data.title}
+                  </a>
+                </h2>
+                <p class="mt-1 text-sm text-fd-muted-foreground">{post.data.description}</p>
+              </li>
+            ))}
+          </ul>
+        )
+      }
+    </main>
+  </Home>
+</Layout>

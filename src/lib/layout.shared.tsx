@@ -10,6 +10,13 @@ export function baseOptions(
       title: appName,
       url: locale === i18n.defaultLanguage ? "/" : `/${locale}`,
     },
+    links: [
+      {
+        type: "main",
+        text: locale === "ru" ? "Блог" : "Blog",
+        url: locale === i18n.defaultLanguage ? "/blog" : `/${locale}/blog`,
+      },
+    ],
     githubUrl: `https://github.com/${gitConfig.user}/${gitConfig.repo}`,
   };
 }
