@@ -2,6 +2,7 @@
 import { defineConfig } from 'astro/config';
 import tailwindcss from '@tailwindcss/vite';
 import fumadocs from '@fumadocs/astro';
+import { remarkMdxMermaid } from '@fumadocs/satteri/remark-mdx-mermaid';
 
 // Absolute URLs (RSS, canonical) need the deployed origin; set SITE_URL at build time.
 const env = /** @type {Record<string, string | undefined>} */ (
@@ -14,6 +15,7 @@ export default defineConfig({
   integrations: [
     fumadocs({
       components: './src/components/mdx.tsx',
+      mdastPlugins: [remarkMdxMermaid()],
     }),
   ],
   vite: {

@@ -14,25 +14,22 @@ A passkey is a pair of keys:
 
 The two are mathematically linked: something signed by the private key can be checked with the public key, but the public key cannot recreate the private one. The server can verify you without ever holding your secret.
 
-```text
-Create a passkey
+```mermaid
+flowchart LR
+  device["Your device<br/>generates a key pair"] --> private["Private key<br/>stays on the device"]
+  device --> public["Public key<br/>sent to ByteChat"]
+  public --> server["Stored on the server"]
+```
 
-your device                          ByteChat server
------------                          ---------------
-generate a key pair
-private key  (stays on device)
-public key   ---------------------->  stored
-
-Sign in
-
-your device                          ByteChat server
------------                          ---------------
-                                     sends a random challenge
-asks for face / fingerprint / PIN  <--
-signs the challenge with
-the private key
-signed answer  --------------------->  checks it with the public key
-                                     you are in
+```mermaid
+sequenceDiagram
+  participant D as Your device
+  participant S as ByteChat server
+  S->>D: random challenge
+  D->>D: ask for face, fingerprint or PIN
+  D->>S: challenge signed with the private key
+  S->>S: verify it with the public key
+  S-->>D: signed in
 ```
 
 ## Why create one
