@@ -55,7 +55,7 @@ const provider = { lang, pathname: Astro.url.pathname, params: Astro.params };
   image={getPageImageUrl(page, lang).url}
 >
   <Docs
-    client:load
+    client:idle
     transition:persist="docs"
     {...provider}
     tree={pageTree}

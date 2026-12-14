@@ -4,5 +4,5 @@ import Layout from "@/layouts/Layout.astro";
 ---
 
 <Layout lang="en" title="Not Found">
-  <NotFound client:load lang="en" pathname={Astro.url.pathname} params={Astro.params} />
+  <NotFound client:idle lang="en" pathname={Astro.url.pathname} params={Astro.params} />
 </Layout>
