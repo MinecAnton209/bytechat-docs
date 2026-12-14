@@ -30,6 +30,12 @@ export async function getPost(
   );
 }
 
+/** Rough reading time in minutes, from the post body. */
+export function readingTime(entry: BlogPost): number {
+  const words = (entry.body ?? '').trim().split(/\s+/).filter(Boolean).length;
+  return Math.max(1, Math.round(words / 200));
+}
+
 /** Every published post, for static paths. */
 export async function getAllPosts(): Promise<BlogPost[]> {
   const entries = await getCollection("blog", (entry) => !entry.data.draft);

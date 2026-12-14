@@ -22,6 +22,11 @@ html {
   scrollbar-gutter: stable;
 }
 
+/* The blog reads as editorial long-form, apart from the docs chrome. */
+.font-editorial {
+  font-family: ui-serif, Georgia, Cambria, 'Times New Roman', serif;
+}
+
 html > body[data-scroll-locked] {
   margin-right: 0px !important;
   --removed-body-scroll-bar-size: 0px !important;

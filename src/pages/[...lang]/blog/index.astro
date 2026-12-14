@@ -1,9 +1,8 @@
 ---
-import type { GetStaticPaths, InferGetStaticPropsType } from "astro";
-import { Home } from "@/components/home";
-import Layout from "@/layouts/Layout.astro";
-import { getPosts } from "@/lib/blog";
-import { i18n } from "@/lib/i18n";
+import type { GetStaticPaths, InferGetStaticPropsType } from 'astro';
+import BlogShell from '@/components/blog-shell.astro';
+import { i18n } from '@/lib/i18n';
+import { getPosts, postSlug, readingTime } from '@/lib/blog';
 
 export const prerender = true;
 
@@ -16,63 +15,92 @@ export const getStaticPaths = (() =>
 type Props = InferGetStaticPropsType<typeof getStaticPaths>;
 
 const { lang } = Astro.props;
+const ru = lang === 'ru';
+const prefix = ru ? '/ru' : '';
 const posts = await getPosts(lang);
-const dateFormat = new Intl.DateTimeFormat(lang === "ru" ? "ru-RU" : "en-US", {
-  dateStyle: "long",
+const dateFormat = new Intl.DateTimeFormat(ru ? 'ru-RU' : 'en-US', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
 });
-const copy =
-  lang === "ru"
-    ? {
-        title: "Блог",
-        description: "Новости и заметки о ByteChat.",
-        heading: "Блог",
-        lede: "Что происходит в ByteChat и что мы строим дальше.",
-        empty: "Постов пока нет. Первый уже на подходе.",
-        other: "English",
-        otherHref: "/blog",
-      }
-    : {
-        title: "Blog",
-        description: "News and notes about ByteChat.",
-        heading: "Blog",
-        lede: "What is happening in ByteChat and what we are building next.",
-        empty: "No posts yet. The first one is on its way.",
-        other: "Русский",
-        otherHref: "/ru/blog",
-      };
+const copy = ru
+  ? {
+      title: 'Блог',
+      description: 'Новости и заметки о ByteChat.',
+      heading: 'Блог',
+      lede: 'Что происходит в ByteChat и что мы строим дальше.',
+      empty: 'Постов пока нет. Первый уже на подходе.',
+      other: 'English',
+      otherHref: '/blog',
+      minRead: 'мин чтения',
+    }
+  : {
+      title: 'Blog',
+      description: 'News and notes about ByteChat.',
+      heading: 'Blog',
+      lede: 'What is happening in ByteChat and what we are building next.',
+      empty: 'No posts yet. The first one is on its way.',
+      other: 'Русский',
+      otherHref: '/ru/blog',
+      minRead: 'min read',
+    };
 ---
 
-<Layout lang={lang} title={copy.title} description={copy.description}>
-  <Home client:load lang={lang} pathname={Astro.url.pathname} params={Astro.params}>
-    <main class="mx-auto w-full max-w-2xl flex-1 px-4 py-12">
-      <div class="flex items-baseline justify-between gap-4">
-        <h1 class="text-2xl font-bold">{copy.heading}</h1>
-        <a class="text-sm text-fd-muted-foreground hover:text-fd-foreground" href={copy.otherHref}>
-          {copy.other}
-        </a>
+<BlogShell lang={lang} title={copy.title} description={copy.description}>
+  <header class="flex items-start justify-between gap-6 border-b border-fd-border pb-8">
+    <div>
+      <div class="flex items-center gap-3">
+        <img src="/favicon.svg" alt="" width="28" height="28" class="rounded-md" />
+        <h1 class="font-editorial text-4xl leading-none tracking-tight sm:text-5xl">
+          {copy.heading}
+        </h1>
       </div>
-      <p class="mt-1 text-fd-muted-foreground">{copy.lede}</p>
-      {
-        posts.length === 0 ? (
-          <p class="mt-10 text-fd-muted-foreground">{copy.empty}</p>
-        ) : (
-          <ul class="mt-10 flex flex-col gap-8">
-            {posts.map((post) => (
-              <li>
-                <time class="text-xs text-fd-muted-foreground" datetime={post.data.date.toISOString()}>
+      <p class="mt-4 max-w-md text-fd-muted-foreground">{copy.lede}</p>
+    </div>
+    <nav class="flex shrink-0 flex-col items-end gap-2 text-sm" aria-label="Blog">
+      <a href={copy.otherHref} class="text-fd-muted-foreground hover:text-fd-foreground">
+        {copy.other}
+      </a>
+      <a href={`${prefix}/rss.xml`} class="text-fd-muted-foreground hover:text-fd-foreground">
+        RSS
+      </a>
+    </nav>
+  </header>
+
+  {
+    posts.length === 0 ? (
+      <p class="mt-12 text-fd-muted-foreground">{copy.empty}</p>
+    ) : (
+      <ol class="mt-2">
+        {posts.map((post) => (
+          <li class="border-b border-fd-border">
+            <a
+              href={`${prefix}/blog/${postSlug(post)}`}
+              class="group grid gap-2 py-7 sm:grid-cols-[9rem_1fr] sm:gap-6"
+            >
+              <div class="flex items-center gap-3 text-xs tracking-wide text-fd-muted-foreground uppercase sm:flex-col sm:items-start sm:gap-1 sm:pt-1.5">
+                <time datetime={post.data.date.toISOString()}>
                   {dateFormat.format(post.data.date)}
                 </time>
-                <h2 class="mt-1 text-lg font-semibold">
-                  <a href={`${lang === i18n.defaultLanguage ? '' : `/${lang}`}/blog/${post.id.split('/').slice(1).join('/')}`}>
-                    {post.data.title}
-                  </a>
+                <span class="sm:normal-case">
+                  {readingTime(post)} {copy.minRead}
+                </span>
+              </div>
+              <div>
+                <h2 class="font-editorial text-2xl leading-snug group-hover:text-fd-primary sm:text-3xl">
+                  {post.data.title}
                 </h2>
-                <p class="mt-1 text-sm text-fd-muted-foreground">{post.data.description}</p>
-              </li>
-            ))}
-          </ul>
-        )
-      }
-    </main>
-  </Home>
-</Layout>
+                <p class="mt-2 text-fd-muted-foreground">{post.data.description}</p>
+                {post.data.tags && (
+                  <p class="mt-3 text-xs text-fd-muted-foreground">
+                    {post.data.tags.map((tag) => `#${tag}`).join('  ')}
+                  </p>
+                )}
+              </div>
+            </a>
+          </li>
+        ))}
+      </ol>
+    )
+  }
+</BlogShell>
