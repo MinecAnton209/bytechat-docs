@@ -4,15 +4,26 @@
   const ramp = ' .:-=+*#%@';
   const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
 
-  for (const canvas of document.querySelectorAll('[data-ascii]')) {
-    const ctx = canvas.getContext('2d');
-    const mount = canvas.parentElement;
-    if (!ctx || !mount) continue;
+  // Astro's client router swaps the DOM on navigation and does not keep canvas
+  // pixels, so the field is rebuilt on every page load and the previous
+  // listeners and frame loop are torn down first.
+  let stop;
 
+  const boot = () => {
+    stop?.();
+
+    const canvas = document.querySelector('[data-ascii]');
+    const ctx = canvas?.getContext('2d');
+    const mount = canvas?.parentElement;
+    if (!canvas || !ctx || !mount) return;
+
+    const controller = new AbortController();
+    const { signal } = controller;
     const toggle = document.querySelector('[data-ascii-toggle]');
     let width = 0;
     let height = 0;
     let last = 0;
+    let rafId = 0;
     let paused = motionQuery.matches;
 
     // Fresh blobs every load: unrelated centres, speeds and phases, so the
@@ -38,28 +49,36 @@
 
     // Clicks push an expanding ring of characters through the field.
     const ripples = [];
-    document.addEventListener('pointerdown', (event) => {
-      if (paused) return;
-      const point = inside(event);
-      if (!point) return;
-      ripples.push({ ...point, born: performance.now() / 1000 });
-      if (ripples.length > 6) ripples.shift();
-    });
+    document.addEventListener(
+      'pointerdown',
+      (event) => {
+        if (paused) return;
+        const point = inside(event);
+        if (!point) return;
+        ripples.push({ ...point, born: performance.now() / 1000 });
+        if (ripples.length > 6) ripples.shift();
+      },
+      { signal },
+    );
 
     // Dragging across the field leaves a short-lived trail of denser cells,
     // plus a spark that stays exactly under the pointer.
     const trail = [];
     let pointer = null;
     let lastMove = 0;
-    document.addEventListener('pointermove', (event) => {
-      pointer = inside(event);
-      if (paused || !pointer) return;
-      const now = performance.now();
-      if (now - lastMove < 30) return;
-      lastMove = now;
-      trail.push({ ...pointer, born: now / 1000 });
-      if (trail.length > 16) trail.shift();
-    });
+    document.addEventListener(
+      'pointermove',
+      (event) => {
+        pointer = inside(event);
+        if (paused || !pointer) return;
+        const now = performance.now();
+        if (now - lastMove < 30) return;
+        lastMove = now;
+        trail.push({ ...pointer, born: now / 1000 });
+        if (trail.length > 16) trail.shift();
+      },
+      { signal },
+    );
 
     const draw = (time) => {
       if (!width || !height) return;
@@ -67,7 +86,11 @@
 
       const fontSize = 12;
       const lineHeight = 14;
-      const charWidth = fontSize * 0.6;
+      ctx.font = `${fontSize}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+      ctx.textBaseline = 'top';
+      // The real advance, not an assumed 0.6em: the platform's monospace can
+      // differ, and every cell would drift from the intended position.
+      const charWidth = ctx.measureText('M').width;
       const cols = Math.ceil(width / charWidth);
       const rows = Math.ceil(height / lineHeight);
       const reach = Math.min(width, height);
@@ -94,7 +117,7 @@
       });
 
       for (let i = trail.length - 1; i >= 0; i--) {
-        if (time - trail[i].born > 1.2) trail.splice(i, 1);
+        if (time - trail[i].born > 0.9) trail.splice(i, 1);
       }
       const sparks = trail.map((spark) => ({
         x: spark.x,
@@ -103,8 +126,6 @@
       }));
       if (pointer) sparks.push({ x: pointer.x, y: pointer.y, strength: 1 });
 
-      ctx.font = `${fontSize}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
-      ctx.textBaseline = 'top';
       ctx.fillStyle =
         getComputedStyle(document.documentElement).getPropertyValue('--color-fd-primary').trim() ||
         '#7c3aed';
@@ -119,6 +140,7 @@
           const rawY = y * lineHeight;
           const px = (x + Math.sin(y * 0.08 + time * 0.6) * 4) * charWidth;
           const py = (y + Math.cos(x * 0.06 - time * 0.5) * 3) * lineHeight;
+
           // A continuous flowing base covers the whole page, so the field is a
           // background and not a few islands of characters.
           const base =
@@ -170,7 +192,7 @@
     };
 
     const loop = (now) => {
-      requestAnimationFrame(loop);
+      rafId = requestAnimationFrame(loop);
       if (paused || document.hidden) return;
       if (now - last < 1000 / 24) return;
       last = now;
@@ -186,13 +208,21 @@
       if (paused) draw(performance.now() / 1000);
     };
 
-    if (toggle) {
-      toggle.addEventListener('click', () => setPaused(!paused));
-    }
-    motionQuery.addEventListener('change', (event) => setPaused(event.matches));
-    new ResizeObserver(resize).observe(mount);
+    toggle?.addEventListener('click', () => setPaused(!paused), { signal });
+    motionQuery.addEventListener('change', (event) => setPaused(event.matches), { signal });
+
+    const observer = new ResizeObserver(resize);
+    observer.observe(mount);
     resize();
     setPaused(paused);
-    requestAnimationFrame(loop);
-  }
+    rafId = requestAnimationFrame(loop);
+
+    stop = () => {
+      controller.abort();
+      cancelAnimationFrame(rafId);
+      observer.disconnect();
+    };
+  };
+
+  document.addEventListener('astro:page-load', boot);
 </script>
