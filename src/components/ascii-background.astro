@@ -72,6 +72,9 @@
     let halfCellH = 7;
     let rafId = 0;
     let paused = motionQuery.matches;
+    let offscreen = false;
+    let lastDrawAt = 0;
+    let minFrameMs = coarsePointerQuery.matches ? 1000 / 30 : 0;
     let bootTime = performance.now() * 0.001;
     let lastFrameTime = bootTime;
 
@@ -1332,6 +1335,7 @@
     // Recomputes canvas dimensions, DPR scaling, glyph atlas, and GPU render targets on resize
     const resize = () => {
       updateRect();
+      minFrameMs = coarsePointerQuery.matches ? 1000 / 30 : 0;
       const maxDpr = coarsePointerQuery.matches ? 1.5 : 2;
       dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
       width = cachedRect.width;
@@ -1368,7 +1372,9 @@
     // Uncapped requestAnimationFrame loop locked to the monitor's native refresh rate
     const loop = (now) => {
       rafId = requestAnimationFrame(loop);
-      if (paused || document.hidden) return;
+      if (paused || offscreen || document.hidden) return;
+      if (minFrameMs && now - lastDrawAt < minFrameMs) return;
+      lastDrawAt = now;
       draw(now * 0.001);
     };
 
@@ -1387,6 +1393,15 @@
     toggle?.addEventListener('click', () => setPaused(!paused), { signal });
     motionQuery.addEventListener('change', (event) => setPaused(event.matches), { signal });
     coarsePointerQuery.addEventListener('change', resize, { signal });
+
+    const visibilityObserver = new IntersectionObserver(
+      ([entry]) => {
+        offscreen = !entry.isIntersecting;
+        if (!offscreen && !paused) draw(performance.now() * 0.001);
+      },
+      { threshold: 0 },
+    );
+    visibilityObserver.observe(canvas);
 
     // Rebuild glyph colors automatically when switching between light and dark themes
     const themeObserver = new MutationObserver(rebuildAtlas);
@@ -1408,6 +1423,7 @@
       cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
       themeObserver.disconnect();
+      visibilityObserver.disconnect();
       if (gl) {
         gl.deleteFramebuffer(glGridFbo);
         gl.deleteTexture(glAtlasTex);
@@ -1420,17 +1436,39 @@
     };
   };
 
-  // Boot on Astro navigation and also on standard DOM load if used outside Astro view transitions
-  document.addEventListener('astro:page-load', boot);
+  // Start the field after the page is interactive, so its GPU setup never
+  // competes with the first paint. Astro fires page-load on every navigation.
+  let cancelBoot = null;
+  const scheduleBoot = () => {
+    cancelBoot?.();
+    if ('requestIdleCallback' in window) {
+      const id = requestIdleCallback(
+        () => {
+          cancelBoot = null;
+          boot();
+        },
+        { timeout: 1200 },
+      );
+      cancelBoot = () => {
+        cancelIdleCallback(id);
+        cancelBoot = null;
+      };
+    } else {
+      const id = setTimeout(() => {
+        cancelBoot = null;
+        boot();
+      }, 200);
+      cancelBoot = () => {
+        clearTimeout(id);
+        cancelBoot = null;
+      };
+    }
+  };
+
+  document.addEventListener('astro:page-load', scheduleBoot);
   if (document.readyState === 'loading') {
-    document.addEventListener(
-      'DOMContentLoaded',
-      () => {
-        if (!stop) boot();
-      },
-      { once: true },
-    );
+    document.addEventListener('DOMContentLoaded', scheduleBoot, { once: true });
   } else if (!stop) {
-    boot();
+    scheduleBoot();
   }
 </script>
