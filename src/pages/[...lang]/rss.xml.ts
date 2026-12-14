@@ -1,6 +1,7 @@
 import type { APIRoute, GetStaticPaths } from "astro";
 import { getPosts, postSlug } from "@/lib/blog";
 import { i18n } from "@/lib/i18n";
+import { localePath } from "@/lib/base";
 
 export const prerender = true;
 
@@ -23,7 +24,7 @@ export const GET: APIRoute = async ({ props, site }) => {
   const { lang } = props as { lang: string };
   const posts = await getPosts(lang);
   const origin = site?.origin ?? "";
-  const prefix = lang === i18n.defaultLanguage ? "" : `/${lang}`;
+  const prefix = localePath(lang, "");
   const title = lang === "ru" ? "Блог ByteChat" : "ByteChat Blog";
   const description =
     lang === "ru"

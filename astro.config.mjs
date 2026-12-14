@@ -10,6 +10,7 @@ const env = /** @type {Record<string, string | undefined>} */ (
 
 export default defineConfig({
   site: env.SITE_URL,
+  base: env.BASE_PATH,
   integrations: [
     fumadocs({
       components: './src/components/mdx.tsx',

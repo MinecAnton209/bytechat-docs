@@ -13,6 +13,7 @@ import {
 } from "fumadocs-ui/layouts/docs/page";
 import { Provider, type ProviderProps } from "@/components/provider";
 import { baseOptions } from "@/lib/layout.shared";
+import { localePath } from "@/lib/base";
 import { i18n } from "@/lib/i18n";
 import { CodeIcon, DocsIcon, PenIcon, QuestionIcon } from "@/components/area-icons";
 
@@ -41,7 +42,7 @@ export function Docs({
 }: DocsProps) {
   const data = useFumadocsLoader({ tree });
   const ru = lang === "ru";
-  const prefix = lang === i18n.defaultLanguage ? "" : `/${lang}`;
+  const prefix = localePath(lang, "");
   const areaTabs = [
     {
       title: ru ? "Документация" : "Documentation",

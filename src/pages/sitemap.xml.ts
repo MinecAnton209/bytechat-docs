@@ -2,6 +2,7 @@ import type { APIRoute } from 'astro';
 import { source } from '@/lib/source';
 import { getAllPosts, postSlug } from '@/lib/blog';
 import { i18n } from '@/lib/i18n';
+import { localePath } from '@/lib/base';
 
 export const prerender = true;
 
@@ -10,7 +11,7 @@ export const GET: APIRoute = async ({ site }) => {
   const urls: string[] = [];
 
   for (const lang of i18n.languages) {
-    const prefix = lang === i18n.defaultLanguage ? '' : `/${lang}`;
+    const prefix = localePath(lang, '');
     urls.push(`${prefix}/`, `${prefix}/blog`);
     for (const page of source.getPages(lang)) urls.push(page.url);
     for (const post of await getAllPosts()) {

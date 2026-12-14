@@ -1,4 +1,5 @@
 import { createGetUrl } from "fumadocs-core/source";
+import { withBase } from "./base";
 import { i18n } from "./i18n";
 
 export const appName = "ByteChat";
@@ -19,5 +20,5 @@ export function getPageImageUrl(
 ) {
   const segments = [...page.slugs, "image.webp"];
 
-  return { segments, url: getImageUrl(segments, locale) };
+  return { segments, url: withBase(getImageUrl(segments, locale)) };
 }

@@ -3,6 +3,7 @@ import type { GetStaticPaths, InferGetStaticPropsType } from 'astro';
 import { render } from 'astro:content';
 import BlogShell from '@/components/blog-shell.astro';
 import { i18n } from '@/lib/i18n';
+import { localePath } from '@/lib/base';
 import { getAllPosts, getPost, getPosts, postSlug, readingTime } from '@/lib/blog';
 
 export const prerender = true;
@@ -27,7 +28,7 @@ type Props = InferGetStaticPropsType<typeof getStaticPaths>;
 
 const { lang, post } = Astro.props;
 const ru = lang === 'ru';
-const prefix = ru ? '/ru' : '';
+const prefix = localePath(lang, '');
 const { Content } = await render(post);
 const postLang = post.id.split('/')[0];
 const slug = postSlug(post);

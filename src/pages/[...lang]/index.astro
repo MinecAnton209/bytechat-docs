@@ -4,7 +4,7 @@ import Layout from '@/layouts/Layout.astro';
 import { Home } from '@/components/home';
 import AsciiBackground from '@/components/ascii-background.astro';
 import SiteFooter from '@/components/site-footer.astro';
-import { docsRoute } from '@/lib/shared';
+import { localePath, withBase } from '@/lib/base';
 import { i18n } from '@/lib/i18n';
 import { getPosts } from '@/lib/blog';
 
@@ -21,7 +21,7 @@ type Props = InferGetStaticPropsType<typeof getStaticPaths>;
 
 const { lang } = Astro.props;
 const ru = lang === 'ru';
-const prefix = ru ? '/ru' : '';
+const prefix = localePath(lang, '');
 const posts = (await getPosts(lang)).slice(0, 3);
 const dateFormat = new Intl.DateTimeFormat(ru ? 'ru-RU' : 'en-US', {
   day: 'numeric',
@@ -86,14 +86,14 @@ const copy = ru
       <section class="border-b border-fd-border pb-14">
         <div class="grid gap-10 md:grid-cols-[1.5fr_1fr] md:gap-16">
         <div>
-          <img src="/favicon.svg" alt="" width="44" height="44" class="rounded-lg" />
+          <img src={withBase('/favicon.svg')} alt="" width="44" height="44" class="rounded-lg" />
           <h1 class="font-editorial mt-6 text-5xl leading-[1.05] tracking-tight sm:text-6xl">
             {copy.heading}
           </h1>
           <p class="mt-5 max-w-md text-lg text-fd-muted-foreground">{copy.lede}</p>
           <div class="mt-8 flex flex-wrap items-center gap-3">
             <a
-              href={`${prefix}${docsRoute}`}
+              href={`${prefix}/docs`}
               class="rounded-md bg-fd-primary px-4 py-2 text-sm font-medium text-fd-primary-foreground hover:opacity-90"
             >
               {copy.docsCta}

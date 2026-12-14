@@ -1,16 +1,17 @@
 import type { BaseLayoutProps } from "fumadocs-ui/layouts/shared";
 import { appName, gitConfig } from "./shared";
+import { localePath } from "./base";
 import { i18n } from "./i18n";
 import { CodeIcon, DocsIcon, PenIcon, QuestionIcon } from "@/components/area-icons";
 
 export function baseOptions(locale: string = i18n.defaultLanguage): BaseLayoutProps {
   const ru = locale === "ru";
-  const prefix = locale === i18n.defaultLanguage ? "" : `/${locale}`;
+  const prefix = localePath(locale, "");
 
   return {
     nav: {
       title: appName,
-      url: prefix || "/",
+      url: `${prefix}/`,
     },
     links: [
       {
