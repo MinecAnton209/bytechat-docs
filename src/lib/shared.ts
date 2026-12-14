@@ -1,20 +1,23 @@
-import { createGetUrl } from 'fumadocs-core/source';
+import { createGetUrl } from "fumadocs-core/source";
+import { i18n } from "./i18n";
 
-export const appName = 'Astro';
-export const docsRoute = '/docs';
-export const docsImageRoute = '/og/docs';
+export const appName = "ByteChat";
+export const docsRoute = "/docs";
+export const docsImageRoute = "/og/docs";
 
-// fill this with your actual GitHub info, for example:
 export const gitConfig = {
-  user: 'fuma-nama',
-  repo: 'fumadocs',
-  branch: 'main',
+  user: "MinecAnton209",
+  repo: "bytechat-docs",
+  branch: "master",
 };
 
-const getImageUrl = createGetUrl(docsImageRoute);
+const getImageUrl = createGetUrl(docsImageRoute, i18n);
 
-export function getPageImageUrl(page: { slugs: string[]; locale?: string }) {
-  const segments = [...page.slugs, 'image.webp'];
+export function getPageImageUrl(
+  page: { slugs: string[]; locale?: string },
+  locale?: string,
+) {
+  const segments = [...page.slugs, "image.webp"];
 
-  return { segments, url: getImageUrl(segments, page.locale) };
+  return { segments, url: getImageUrl(segments, locale) };
 }

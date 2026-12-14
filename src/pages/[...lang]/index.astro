@@ -1,0 +1,51 @@
+---
+import type { GetStaticPaths, InferGetStaticPropsType } from 'astro';
+import Layout from '@/layouts/Layout.astro';
+import { Home } from '@/components/home';
+import { docsRoute } from '@/lib/shared';
+import { i18n } from '@/lib/i18n';
+
+export const prerender = true;
+
+export const getStaticPaths = (() => {
+  return i18n.languages.map((lang) => ({
+    params: { lang: lang === i18n.defaultLanguage ? undefined : lang },
+    props: { lang },
+  }));
+}) satisfies GetStaticPaths;
+
+type Props = InferGetStaticPropsType<typeof getStaticPaths>;
+
+const { lang } = Astro.props;
+const copy =
+  lang === 'ru'
+    ? {
+        title: 'ByteChat Docs',
+        description: 'Документация и блог мессенджера ByteChat.',
+        heading: 'ByteChat Docs.',
+        body: 'Справка по мессенджеру, ответы на частые вопросы и блог.',
+        cta: 'Открыть документацию',
+      }
+    : {
+        title: 'ByteChat Docs',
+        description: 'Documentation and blog for the ByteChat messenger.',
+        heading: 'ByteChat Docs.',
+        body: 'Guides for the messenger, answers to common questions, and the blog.',
+        cta: 'Open the docs',
+      };
+---
+
+<Layout lang={lang} title={copy.title} description={copy.description}>
+  <Home client:load pathname={Astro.url.pathname} params={Astro.params}>
+    <div class="p-4 flex flex-col items-center justify-center text-center flex-1">
+      <h1 class="text-xl font-bold mb-2">{copy.heading}</h1>
+      <p class="text-fd-muted-foreground mb-4">{copy.body}</p>
+      <a
+        class="text-sm bg-fd-primary text-fd-primary-foreground rounded-full font-medium px-4 py-2.5"
+        href={lang === i18n.defaultLanguage ? docsRoute : `/${lang}${docsRoute}`}
+      >
+        {copy.cta}
+      </a>
+    </div>
+  </Home>
+</Layout>
