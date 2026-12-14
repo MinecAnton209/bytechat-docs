@@ -12,7 +12,7 @@ ENERGY 1 / RHYTHM 1 / MOTION 1.
 
 ## Home page read
 
-Reading this as: product home for ByteChat users and developers, in an editorial reference language, dial ENERGY 2 / RHYTHM 2 / MOTION 2. Reason: the home is the front door, so it gets one focal serif headline, an asymmetric two-column rhythm, and the same slow drifting mesh the app's profile header uses, with a pause control and a reduced-motion stop. The documentation pages themselves stay at 1 / 1 / 1.
+Reading this as: product home for ByteChat users and developers, in an editorial reference language, dial ENERGY 2 / RHYTHM 2 / MOTION 2. Reason: the home is the front door, so it gets one focal serif headline, an asymmetric two-column rhythm, and an ASCII field whose density drifts on the same kind of slow sine paths as the app's profile mesh, with a pause control and a reduced-motion stop. The documentation pages themselves stay at 1 / 1 / 1.
 
 ## Palette
 
