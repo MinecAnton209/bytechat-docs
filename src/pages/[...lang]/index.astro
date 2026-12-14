@@ -94,13 +94,13 @@ const copy = ru
           <div class="mt-8 flex flex-wrap items-center gap-3">
             <a
               href={`${prefix}/docs`}
-              class="rounded-md bg-fd-primary px-4 py-2 text-sm font-medium text-fd-primary-foreground hover:opacity-90"
+              class="rounded-md bg-fd-primary/90 px-4 py-2 text-sm font-medium text-fd-primary-foreground backdrop-blur-md hover:bg-fd-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-ring"
             >
               {copy.docsCta}
             </a>
             <a
               href={`${prefix}/blog`}
-              class="rounded-md border border-fd-border px-4 py-2 text-sm font-medium hover:bg-fd-muted"
+              class="rounded-md border border-fd-border bg-fd-background/50 px-4 py-2 text-sm font-medium backdrop-blur-md hover:bg-fd-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-ring"
             >
               {copy.blogCta}
             </a>
@@ -113,7 +113,10 @@ const copy = ru
             {
               copy.start.map((item, index) => (
                 <li class="border-b border-fd-border">
-                  <a href={`${prefix}${item.href}`} class="group flex gap-4 py-4">
+                  <a
+                    href={`${prefix}${item.href}`}
+                    class="group -mx-2 flex gap-4 rounded-md bg-fd-background/15 px-2 py-4 backdrop-blur-xs transition-colors hover:bg-fd-muted/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-ring"
+                  >
                     <span class="mt-0.5 text-xs text-fd-muted-foreground tabular-nums">
                       {String(index + 1).padStart(2, '0')}
                     </span>
