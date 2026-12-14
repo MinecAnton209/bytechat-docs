@@ -175,8 +175,18 @@ const copy = ru
         </aside>
       </section>
 
-      <footer class="mt-16 border-t border-fd-border pt-6 text-xs text-fd-muted-foreground">
+      <footer class="mt-16 flex items-center justify-between gap-4 border-t border-fd-border pt-6 text-xs text-fd-muted-foreground">
         <p>{appName} · {ru ? 'мессенджер для чатов, групп, гильдий и каналов' : 'a messenger for chats, groups, guilds and channels'}</p>
+        <button
+          type="button"
+          data-ascii-toggle
+          data-pause-label={ru ? 'Пауза фона' : 'Pause background'}
+          data-play-label={ru ? 'Включить фон' : 'Play background'}
+          aria-pressed="false"
+          class="shrink-0 hover:text-fd-foreground"
+        >
+          {ru ? 'Пауза фона' : 'Pause background'}
+        </button>
       </footer>
       </div>
     </main>

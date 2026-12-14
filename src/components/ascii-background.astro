@@ -1,23 +1,87 @@
----
-// Deterministic ASCII field: three interfering sine waves, quantized into a
-// character ramp. No randomness, so every build renders the same texture.
-const columns = 110;
-const rows = 46;
-const ramp = ' .:-=+*#%@';
-const lines: string[] = [];
+<canvas class="ascii-canvas" data-ascii aria-hidden="true"></canvas>
 
-for (let y = 0; y < rows; y++) {
-  let line = '';
-  for (let x = 0; x < columns; x++) {
-    const wave =
-      Math.sin(x * 0.21 + y * 0.16) +
-      Math.sin(y * 0.44 - x * 0.07) +
-      Math.sin((x + y) * 0.11);
-    const level = Math.pow((wave + 3) / 6, 1.6);
-    line += ramp[Math.min(ramp.length - 1, Math.floor(level * ramp.length))];
+<script>
+  const ramp = ' .:-=+*#%@';
+  const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+  for (const canvas of document.querySelectorAll('[data-ascii]')) {
+    const ctx = canvas.getContext('2d');
+    const mount = canvas.parentElement;
+    if (!ctx || !mount) continue;
+
+    const toggle = document.querySelector('[data-ascii-toggle]');
+    let width = 0;
+    let height = 0;
+    let last = 0;
+    let paused = motionQuery.matches;
+
+    const draw = (time) => {
+      if (!width || !height) return;
+      ctx.clearRect(0, 0, width, height);
+
+      const fontSize = 12;
+      const lineHeight = 14;
+      const charWidth = fontSize * 0.6;
+      const cols = Math.ceil(width / charWidth);
+      const rows = Math.ceil(height / lineHeight);
+      ctx.font = `${fontSize}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+      ctx.textBaseline = 'top';
+      ctx.fillStyle =
+        getComputedStyle(document.documentElement).getPropertyValue('--color-fd-primary').trim() ||
+        '#7c3aed';
+
+      for (let y = 0; y < rows; y++) {
+        let line = '';
+        for (let x = 0; x < cols; x++) {
+          const wave =
+            Math.sin(x * 0.18 + time * 1.2) +
+            Math.sin(y * 0.5 - time * 0.9) +
+            Math.sin((x + y) * 0.09 + time * 1.5);
+          const level = Math.pow((wave + 3) / 6, 1.7);
+          line += ramp[Math.min(ramp.length - 1, Math.floor(level * ramp.length))];
+        }
+        // A slow band of brightness travels down the field.
+        ctx.globalAlpha = 0.1 + 0.08 * (Math.sin(y * 0.08 - time * 0.7) + 1);
+        ctx.fillText(line, 0, y * lineHeight);
+      }
+      ctx.globalAlpha = 1;
+    };
+
+    const resize = () => {
+      const rect = mount.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      width = rect.width;
+      height = rect.height;
+      canvas.width = Math.floor(width * dpr);
+      canvas.height = Math.floor(height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (paused) draw(performance.now() / 1000);
+    };
+
+    const loop = (now) => {
+      requestAnimationFrame(loop);
+      if (paused || document.hidden) return;
+      if (now - last < 1000 / 24) return;
+      last = now;
+      draw(now / 1000);
+    };
+
+    const setPaused = (value) => {
+      paused = value;
+      if (toggle) {
+        toggle.textContent = paused ? toggle.dataset.playLabel : toggle.dataset.pauseLabel;
+        toggle.setAttribute('aria-pressed', String(paused));
+      }
+      if (paused) draw(performance.now() / 1000);
+    };
+
+    if (toggle) {
+      toggle.addEventListener('click', () => setPaused(!paused));
+    }
+    motionQuery.addEventListener('change', (event) => setPaused(event.matches));
+    new ResizeObserver(resize).observe(mount);
+    resize();
+    setPaused(paused);
+    requestAnimationFrame(loop);
   }
-  lines.push(line.trimEnd());
-}
----
-
-<pre class="ascii-field" aria-hidden="true">{lines.join('\n')}</pre>
+</script>
