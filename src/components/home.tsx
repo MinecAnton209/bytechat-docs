@@ -6,10 +6,16 @@ import { baseOptions } from '@/lib/layout.shared';
 /**
  * The React island of pages in the home layout, the content is passed as children.
  */
-export function Home({ children, ...props }: ProviderProps) {
+export function Home({
+  children,
+  hideLanguageSwitch,
+  ...props
+}: ProviderProps & { hideLanguageSwitch?: boolean }) {
   return (
     <Provider {...props}>
-      <HomeLayout {...baseOptions(props.lang)}>{children}</HomeLayout>
+      <HomeLayout {...baseOptions(props.lang)} i18n={hideLanguageSwitch ? false : undefined}>
+        {children}
+      </HomeLayout>
     </Provider>
   );
 }

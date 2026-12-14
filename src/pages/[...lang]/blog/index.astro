@@ -30,8 +30,6 @@ const copy = ru
       heading: 'Блог',
       lede: 'Что происходит в ByteChat и что мы строим дальше.',
       empty: 'Постов пока нет. Первый уже на подходе.',
-      other: 'English',
-      otherHref: '/blog',
       minRead: 'мин чтения',
     }
   : {
@@ -40,8 +38,6 @@ const copy = ru
       heading: 'Blog',
       lede: 'What is happening in ByteChat and what we are building next.',
       empty: 'No posts yet. The first one is on its way.',
-      other: 'Русский',
-      otherHref: '/ru/blog',
       minRead: 'min read',
     };
 ---
@@ -58,9 +54,6 @@ const copy = ru
       <p class="mt-4 max-w-md text-fd-muted-foreground">{copy.lede}</p>
     </div>
     <nav class="flex shrink-0 flex-col items-end gap-2 text-sm" aria-label="Blog">
-      <a href={copy.otherHref} class="text-fd-muted-foreground hover:text-fd-foreground">
-        {copy.other}
-      </a>
       <a href={`${prefix}/rss.xml`} class="text-fd-muted-foreground hover:text-fd-foreground">
         RSS
       </a>
