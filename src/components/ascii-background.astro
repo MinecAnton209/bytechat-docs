@@ -115,7 +115,13 @@
           // cells instead of only lighting up where a blob passes.
           const px = (x + Math.sin(y * 0.08 + time * 0.6) * 4) * charWidth;
           const py = (y + Math.cos(x * 0.06 - time * 0.5) * 3) * lineHeight;
-          let density = 0;
+          // A continuous flowing base covers the whole page, so the field is a
+          // background and not a few islands of characters.
+          const base =
+            0.35 +
+            0.25 * Math.sin(px * 0.012 + time * 0.4) * Math.cos(py * 0.016 - time * 0.3) +
+            0.2 * Math.sin((px + py) * 0.008 + time * 0.6);
+          let density = Math.max(0, base) * 0.9;
 
           for (const center of centers) {
             const dx = px - center.x;
