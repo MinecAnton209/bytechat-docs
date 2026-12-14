@@ -53,8 +53,8 @@ const copy = ru
 ---
 
 <footer class="border-t border-fd-border">
-  <div class="mx-auto w-full max-w-5xl px-5 py-12 sm:px-8">
-    <div class="grid gap-10 sm:grid-cols-2 md:grid-cols-[1.6fr_1fr_1fr]">
+  <div class="mx-auto w-full max-w-5xl px-5 py-10 sm:px-8">
+    <div class="flex flex-col gap-8 md:flex-row md:items-start md:justify-between">
       <div>
         <a href={`${prefix}/`} class="flex items-center gap-3">
           <img src="/favicon.svg" alt="" width="28" height="28" class="rounded-md" />
@@ -63,9 +63,10 @@ const copy = ru
         <p class="mt-3 max-w-xs text-sm text-fd-muted-foreground">{copy.tagline}</p>
       </div>
 
+      <div class="flex gap-8 sm:gap-12">
       <nav aria-label={copy.docs}>
         <p class="text-xs tracking-wide text-fd-muted-foreground uppercase">{copy.docs}</p>
-        <ul class="mt-3 flex flex-col gap-2 text-sm">
+        <ul class="mt-2 flex flex-col gap-1.5 text-sm">
           {
             copy.links.map((link) => (
               <li>
@@ -98,6 +99,7 @@ const copy = ru
           </li>
         </ul>
       </nav>
+      </div>
     </div>
 
     <div class="mt-10 flex flex-col gap-3 border-t border-fd-border pt-6 text-xs text-fd-muted-foreground sm:flex-row sm:items-center sm:justify-between">
