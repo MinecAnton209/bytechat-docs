@@ -4,15 +4,6 @@
   const ramp = ' .:-=+*#%@';
   const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
 
-  // Density blobs on unrelated sine paths, the same motion idea as the app's
-  // profile mesh, rendered through the character ramp instead of colour.
-  const blobs = [
-    { cx: 0.35, cy: 0.35, ax: 0.28, ay: 0.24, sx: 0.11, sy: 0.08, px: 0, py: 0, r: 0.42 },
-    { cx: 0.7, cy: 0.55, ax: 0.22, ay: 0.3, sx: 0.07, sy: 0.05, px: 2, py: 1, r: 0.36 },
-    { cx: 0.5, cy: 0.25, ax: 0.3, ay: 0.3, sx: 0.06, sy: 0.09, px: 4, py: 3, r: 0.32 },
-    { cx: 0.2, cy: 0.75, ax: 0.25, ay: 0.2, sx: 0.05, sy: 0.08, px: 1.2, py: 5, r: 0.3 },
-  ];
-
   for (const canvas of document.querySelectorAll('[data-ascii]')) {
     const ctx = canvas.getContext('2d');
     const mount = canvas.parentElement;
@@ -24,6 +15,32 @@
     let last = 0;
     let paused = motionQuery.matches;
 
+    // Fresh blobs every load: unrelated centres, speeds and phases, so the
+    // field never repeats the same picture twice.
+    const blobs = Array.from({ length: 5 }, () => ({
+      cx: Math.random(),
+      cy: Math.random(),
+      ax: 0.15 + Math.random() * 0.25,
+      ay: 0.15 + Math.random() * 0.25,
+      sx: 0.04 + Math.random() * 0.08,
+      sy: 0.04 + Math.random() * 0.08,
+      px: Math.random() * Math.PI * 2,
+      py: Math.random() * Math.PI * 2,
+      r: 0.22 + Math.random() * 0.25,
+    }));
+
+    // Clicks push an expanding ring of characters through the field.
+    const ripples = [];
+    document.addEventListener('pointerdown', (event) => {
+      if (paused) return;
+      const rect = canvas.getBoundingClientRect();
+      const x = event.clientX - rect.left;
+      const y = event.clientY - rect.top;
+      if (x < 0 || y < 0 || x > rect.width || y > rect.height) return;
+      ripples.push({ x, y, born: performance.now() / 1000 });
+      if (ripples.length > 6) ripples.shift();
+    });
+
     const draw = (time) => {
       if (!width || !height) return;
       ctx.clearRect(0, 0, width, height);
@@ -34,18 +51,34 @@
       const cols = Math.ceil(width / charWidth);
       const rows = Math.ceil(height / lineHeight);
       const reach = Math.min(width, height);
+
       const centers = blobs.map((blob) => ({
         x: (blob.cx + blob.ax * Math.sin(time * blob.sx + blob.px)) * cols * charWidth,
         y: (blob.cy + blob.ay * Math.cos(time * blob.sy + blob.py)) * rows * lineHeight,
-        radius: blob.r * reach,
+        r2: (blob.r * reach) ** 2,
       }));
+
+      for (let i = ripples.length - 1; i >= 0; i--) {
+        if (time - ripples[i].born > 2.5) ripples.splice(i, 1);
+      }
+      const rings = ripples.map((ripple) => {
+        const age = time - ripple.born;
+        const radius = 24 + age * 170;
+        return {
+          x: ripple.x,
+          y: ripple.y,
+          r2: radius * radius,
+          width: 60 + age * 50,
+          strength: Math.max(0, 1 - age / 2.5),
+        };
+      });
 
       ctx.font = `${fontSize}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
       ctx.textBaseline = 'top';
       ctx.fillStyle =
         getComputedStyle(document.documentElement).getPropertyValue('--color-fd-primary').trim() ||
         '#7c3aed';
-      ctx.globalAlpha = 0.14;
+      ctx.globalAlpha = 0.32;
 
       for (let y = 0; y < rows; y++) {
         let line = '';
@@ -53,11 +86,21 @@
           const px = x * charWidth;
           const py = y * lineHeight;
           let density = 0;
+
           for (const center of centers) {
-            const distance = Math.hypot(px - center.x, py - center.y);
-            density += Math.max(0, 1 - distance / center.radius);
+            const dx = px - center.x;
+            const dy = py - center.y;
+            const falloff = 1 - (dx * dx + dy * dy) / center.r2;
+            if (falloff > 0) density += falloff;
           }
-          const level = Math.pow(Math.min(1, density * 0.55), 1.4);
+          for (const ring of rings) {
+            const dx = px - ring.x;
+            const dy = py - ring.y;
+            const band = 1 - Math.abs(dx * dx + dy * dy - ring.r2) / (ring.width * ring.width);
+            if (band > 0) density += band * ring.strength * 1.5;
+          }
+
+          const level = Math.pow(Math.min(1, density * 0.7), 1.2);
           line += ramp[Math.min(ramp.length - 1, Math.floor(level * ramp.length))];
         }
         ctx.fillText(line, 0, y * lineHeight);
