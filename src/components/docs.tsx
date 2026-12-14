@@ -42,7 +42,7 @@ export function Docs({
   return (
     <Provider lang={lang} {...props}>
       <DocsLayout {...baseOptions(lang)} tree={data.tree}>
-        <DocsPage toc={toc} tableOfContentPopover={{ style: 'clerk' }}>
+        <DocsPage toc={toc} tableOfContentPopover={{ style: 'block' }}>
           <DocsTitle>{title}</DocsTitle>
           <DocsDescription>{description}</DocsDescription>
           <div className="flex flex-row gap-2 items-center border-b -mt-4 pb-6">
