@@ -39,6 +39,7 @@ export const GET: APIRoute = async ({ props, site }) => {
   <guid isPermaLink="true">${link}</guid>
   <pubDate>${post.data.date.toUTCString()}</pubDate>
   <description>${escapeXml(post.data.description)}</description>
+  ${(post.data.tags ?? []).map((tag) => `<category>${escapeXml(tag)}</category>`).join('\n  ')}
 </item>`;
     })
     .join("\n");

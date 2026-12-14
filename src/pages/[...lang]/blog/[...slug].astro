@@ -52,14 +52,37 @@ const older = index >= 0 && index < siblings.length - 1 ? siblings[index + 1] : 
       <time datetime={post.data.date.toISOString()}>{dateFormat.format(post.data.date)}</time>
       <span aria-hidden="true">·</span>
       <span>{readingTime(post)} {ru ? 'мин чтения' : 'min read'}</span>
-      {post.data.tags?.map((tag) => <span>#{tag}</span>)}
+      {post.data.author && (
+        <>
+          <span aria-hidden="true">·</span>
+          <span>{post.data.author}</span>
+        </>
+      )}
     </div>
 
     <h1 class="font-editorial mt-4 text-4xl leading-tight tracking-tight sm:text-5xl">
       {post.data.title}
     </h1>
     <p class="mt-4 text-lg text-fd-muted-foreground">{post.data.description}</p>
+    {post.data.tags && post.data.tags.length > 0 && (
+      <div class="mt-4 flex flex-wrap gap-2">
+        {post.data.tags.map((tag) => (
+          <span class="rounded-md border border-fd-border px-2 py-0.5 text-xs text-fd-muted-foreground">
+            #{tag}
+          </span>
+        ))}
+      </div>
+    )}
     <div class="mt-8 h-0.5 w-12 bg-fd-primary"></div>
+
+    {post.data.image && (
+      <img
+        src={post.data.image}
+        alt={post.data.imageAlt ?? ''}
+        fetchpriority="high"
+        class="mt-8 aspect-video w-full rounded-xl border border-fd-border object-cover"
+      />
+    )}
 
     {postLang !== lang && (
       <p class="mt-8 rounded-lg border border-fd-border bg-fd-muted px-4 py-3 text-sm text-fd-muted-foreground">

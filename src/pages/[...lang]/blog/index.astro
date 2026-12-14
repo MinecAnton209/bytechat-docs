@@ -85,8 +85,17 @@ const copy = ru
                 <span class="sm:normal-case">
                   {readingTime(post)} {copy.minRead}
                 </span>
+                {post.data.author && <span class="sm:normal-case">{post.data.author}</span>}
               </div>
               <div>
+                {post.data.image && (
+                  <img
+                    src={post.data.image}
+                    alt={post.data.imageAlt ?? ''}
+                    loading="lazy"
+                    class="mb-4 aspect-video w-full rounded-lg border border-fd-border object-cover"
+                  />
+                )}
                 <h2 class="font-editorial text-2xl leading-snug group-hover:text-fd-primary sm:text-3xl">
                   {post.data.title}
                 </h2>
