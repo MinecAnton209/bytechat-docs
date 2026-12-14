@@ -27,6 +27,60 @@ html {
   font-family: ui-serif, Georgia, Cambria, 'Times New Roman', serif;
 }
 
+/*
+ * Shimmering ASCII texture for the home hero. The characters are the product's
+ * own medium (a text messenger), and the moving highlight is the only motion.
+ */
+.ascii-field {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.1;
+  white-space: pre;
+  color: transparent;
+  user-select: none;
+  background-image:
+    linear-gradient(
+      105deg,
+      transparent 0%,
+      var(--color-fd-primary) 10%,
+      transparent 22%
+    ),
+    linear-gradient(
+      color-mix(in oklab, var(--color-fd-muted-foreground) 28%, transparent),
+      color-mix(in oklab, var(--color-fd-muted-foreground) 28%, transparent)
+    );
+  background-size:
+    250% 100%,
+    100% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  animation: ascii-shimmer 18s linear infinite;
+}
+
+.ascii-fade {
+  mask-image: linear-gradient(to bottom, black 0%, black 45%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, black 0%, black 45%, transparent 100%);
+}
+
+@keyframes ascii-shimmer {
+  from {
+    background-position:
+      250% 0,
+      0 0;
+  }
+  to {
+    background-position:
+      -250% 0,
+      0 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ascii-field {
+    animation: none;
+  }
+}
+
 /* Inline images in blog posts keep the editorial frame without a plugin. */
 .prose img {
   max-width: 100%;

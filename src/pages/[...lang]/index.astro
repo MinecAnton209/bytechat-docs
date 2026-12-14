@@ -1,9 +1,11 @@
 ---
-import type { GetStaticPaths, InferGetStaticPropsType } from "astro";
-import { Home } from "@/components/home";
-import Layout from "@/layouts/Layout.astro";
-import { i18n } from "@/lib/i18n";
-import { docsRoute } from "@/lib/shared";
+import type { GetStaticPaths, InferGetStaticPropsType } from 'astro';
+import Layout from '@/layouts/Layout.astro';
+import { Home } from '@/components/home';
+import AsciiBackground from '@/components/ascii-background.astro';
+import { docsRoute, appName } from '@/lib/shared';
+import { i18n } from '@/lib/i18n';
+import { getPosts } from '@/lib/blog';
 
 export const prerender = true;
 
@@ -17,35 +19,164 @@ export const getStaticPaths = (() => {
 type Props = InferGetStaticPropsType<typeof getStaticPaths>;
 
 const { lang } = Astro.props;
-const copy =
-  lang === "ru"
-    ? {
-        title: "ByteChat Docs",
-        description: "Документация и блог мессенджера ByteChat.",
-        heading: "ByteChat Docs.",
-        body: "Справка по мессенджеру, ответы на частые вопросы и блог.",
-        cta: "Открыть документацию",
-      }
-    : {
-        title: "ByteChat Docs",
-        description: "Documentation and blog for the ByteChat messenger.",
-        heading: "ByteChat Docs.",
-        body: "Guides for the messenger, answers to common questions, and the blog.",
-        cta: "Open the docs",
-      };
+const ru = lang === 'ru';
+const prefix = ru ? '/ru' : '';
+const posts = (await getPosts(lang)).slice(0, 3);
+const dateFormat = new Intl.DateTimeFormat(ru ? 'ru-RU' : 'en-US', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+});
+
+const copy = ru
+  ? {
+      title: 'ByteChat Docs',
+      description: 'Документация и блог мессенджера ByteChat.',
+      heading: 'Всё о ByteChat в одном месте.',
+      lede: 'Руководства по мессенджеру, короткие ответы на частые вопросы и заметки о том, что мы строим дальше.',
+      docsCta: 'Открыть документацию',
+      blogCta: 'Читать блог',
+      startTitle: 'С чего начать',
+      start: [
+        { label: 'Чаты', hint: 'Отправка, ответы, пересылка, закрепления', href: '/docs/chats' },
+        { label: 'Группы', hint: 'Роли, приглашения, модерация', href: '/docs/groups' },
+        { label: 'Файлы и медиа', hint: 'Фото, видео, большие загрузки', href: '/docs/files' },
+      ],
+      sectionsTitle: 'Разделы',
+      sections: [
+        { label: 'Документация', hint: 'Как каждая функция работает в приложении.', href: '/docs' },
+        { label: 'FAQ', hint: 'Короткие ответы на самые частые вопросы.', href: '/docs/faq' },
+        { label: 'Разработчикам', hint: 'Что открыто сегодня и где живёт справка по API.', href: '/docs/developers' },
+      ],
+      blogTitle: 'Из блога',
+      noPosts: 'Постов пока нет.',
+    }
+  : {
+      title: 'ByteChat Docs',
+      description: 'Documentation and blog for the ByteChat messenger.',
+      heading: 'Everything about ByteChat in one place.',
+      lede: 'Guides for the messenger, short answers to common questions, and notes on what we are building next.',
+      docsCta: 'Read the docs',
+      blogCta: 'Browse the blog',
+      startTitle: 'Start here',
+      start: [
+        { label: 'Chats', hint: 'Sending, replies, forwarding, pins', href: '/docs/chats' },
+        { label: 'Groups', hint: 'Roles, invites, moderation', href: '/docs/groups' },
+        { label: 'Files and media', hint: 'Photos, videos, large uploads', href: '/docs/files' },
+      ],
+      sectionsTitle: 'Sections',
+      sections: [
+        { label: 'Documentation', hint: 'How each feature works in the app.', href: '/docs' },
+        { label: 'FAQ', hint: 'Short answers to the questions people ask most.', href: '/docs/faq' },
+        { label: 'Developers', hint: 'What is public today and where the API reference lives.', href: '/docs/developers' },
+      ],
+      blogTitle: 'From the blog',
+      noPosts: 'No posts yet.',
+    };
 ---
 
 <Layout lang={lang} title={copy.title} description={copy.description}>
   <Home client:load lang={lang} pathname={Astro.url.pathname} params={Astro.params}>
-    <div class="p-4 flex flex-col items-center justify-center text-center flex-1">
-      <h1 class="text-xl font-bold mb-2">{copy.heading}</h1>
-      <p class="text-fd-muted-foreground mb-4">{copy.body}</p>
-      <a
-        class="text-sm bg-fd-primary text-fd-primary-foreground rounded-full font-medium px-4 py-2.5"
-        href={lang === i18n.defaultLanguage ? docsRoute : `/${lang}${docsRoute}`}
-      >
-        {copy.cta}
-      </a>
-    </div>
+    <main class="mx-auto w-full max-w-5xl flex-1 px-5 pb-24 pt-12 sm:px-8 sm:pt-16">
+      <section class="relative border-b border-fd-border pb-14">
+        <div class="ascii-fade pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+          <AsciiBackground />
+        </div>
+        <div class="relative z-10 grid gap-10 md:grid-cols-[1.5fr_1fr] md:gap-16">
+        <div>
+          <img src="/favicon.svg" alt="" width="44" height="44" class="rounded-lg" />
+          <h1 class="font-editorial mt-6 text-5xl leading-[1.05] tracking-tight sm:text-6xl">
+            {copy.heading}
+          </h1>
+          <p class="mt-5 max-w-md text-lg text-fd-muted-foreground">{copy.lede}</p>
+          <div class="mt-8 flex flex-wrap items-center gap-3">
+            <a
+              href={`${prefix}${docsRoute}`}
+              class="rounded-md bg-fd-primary px-4 py-2 text-sm font-medium text-fd-primary-foreground hover:opacity-90"
+            >
+              {copy.docsCta}
+            </a>
+            <a
+              href={`${prefix}/blog`}
+              class="rounded-md border border-fd-border px-4 py-2 text-sm font-medium hover:bg-fd-muted"
+            >
+              {copy.blogCta}
+            </a>
+          </div>
+        </div>
+
+        <nav aria-label={copy.startTitle}>
+          <p class="text-xs tracking-wide text-fd-muted-foreground uppercase">{copy.startTitle}</p>
+          <ol class="mt-4 border-t border-fd-border">
+            {
+              copy.start.map((item, index) => (
+                <li class="border-b border-fd-border">
+                  <a href={`${prefix}${item.href}`} class="group flex gap-4 py-4">
+                    <span class="mt-0.5 text-xs text-fd-muted-foreground tabular-nums">
+                      {String(index + 1).padStart(2, '0')}
+                    </span>
+                    <span>
+                      <span class="block font-medium group-hover:text-fd-primary">{item.label}</span>
+                      <span class="mt-0.5 block text-sm text-fd-muted-foreground">{item.hint}</span>
+                    </span>
+                  </a>
+                </li>
+              ))
+            }
+          </ol>
+        </nav>
+        </div>
+      </section>
+
+      <section class="mt-12 grid gap-12 md:grid-cols-[1.5fr_1fr] md:gap-16">
+        <div>
+          <p class="text-xs tracking-wide text-fd-muted-foreground uppercase">{copy.sectionsTitle}</p>
+          <ul class="mt-4 border-t border-fd-border">
+            {
+              copy.sections.map((section) => (
+                <li class="border-b border-fd-border">
+                  <a href={`${prefix}${section.href}`} class="group flex flex-col gap-1 py-5">
+                    <span class="font-editorial text-2xl group-hover:text-fd-primary">{section.label}</span>
+                    <span class="text-sm text-fd-muted-foreground">{section.hint}</span>
+                  </a>
+                </li>
+              ))
+            }
+          </ul>
+        </div>
+
+        <aside>
+          <div class="flex items-baseline justify-between gap-4">
+            <p class="text-xs tracking-wide text-fd-muted-foreground uppercase">{copy.blogTitle}</p>
+            <a href={`${prefix}/blog`} class="text-xs text-fd-muted-foreground hover:text-fd-foreground">
+              RSS
+            </a>
+          </div>
+          {
+            posts.length === 0 ? (
+              <p class="mt-4 text-sm text-fd-muted-foreground">{copy.noPosts}</p>
+            ) : (
+              <ul class="mt-4 border-t border-fd-border">
+                {posts.map((post) => (
+                  <li class="border-b border-fd-border">
+                    <a href={`${prefix}/blog/${post.id.split('/').slice(1).join('/')}`} class="group block py-4">
+                      <time class="text-xs text-fd-muted-foreground" datetime={post.data.date.toISOString()}>
+                        {dateFormat.format(post.data.date)}
+                      </time>
+                      <span class="mt-1 block font-medium group-hover:text-fd-primary">{post.data.title}</span>
+                      <span class="mt-1 block text-sm text-fd-muted-foreground">{post.data.description}</span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            )
+          }
+        </aside>
+      </section>
+
+      <footer class="mt-16 border-t border-fd-border pt-6 text-xs text-fd-muted-foreground">
+        <p>{appName} · {ru ? 'мессенджер для чатов, групп, гильдий и каналов' : 'a messenger for chats, groups, guilds and channels'}</p>
+      </footer>
+    </main>
   </Home>
 </Layout>

@@ -10,6 +10,10 @@ ENERGY 1 / RHYTHM 1 / MOTION 1.
 - RHYTHM 1: uniform, predictable sections. Documentation benefits from consistency; surprise costs the reader time.
 - MOTION 1: hover, focus and the theme transition only. Nothing moves on its own.
 
+## Home page read
+
+Reading this as: product home for ByteChat users and developers, in an editorial reference language, dial ENERGY 2 / RHYTHM 2 / MOTION 1. Reason: the home is the front door, so it gets one focal serif headline and an asymmetric two-column rhythm instead of the docs' uniform grid. The documentation pages themselves stay at 1 / 1 / 1.
+
 ## Palette
 
 Taken from the ByteChat logo, not from a trend.

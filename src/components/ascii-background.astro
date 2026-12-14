@@ -1,0 +1,23 @@
+---
+// Deterministic ASCII field: three interfering sine waves, quantized into a
+// character ramp. No randomness, so every build renders the same texture.
+const columns = 96;
+const rows = 20;
+const ramp = ' .:-=+*#%@';
+const lines: string[] = [];
+
+for (let y = 0; y < rows; y++) {
+  let line = '';
+  for (let x = 0; x < columns; x++) {
+    const wave =
+      Math.sin(x * 0.21 + y * 0.16) +
+      Math.sin(y * 0.44 - x * 0.07) +
+      Math.sin((x + y) * 0.11);
+    const level = Math.pow((wave + 3) / 6, 1.6);
+    line += ramp[Math.min(ramp.length - 1, Math.floor(level * ramp.length))];
+  }
+  lines.push(line.trimEnd());
+}
+---
+
+<pre class="ascii-field" aria-hidden="true">{lines.join('\n')}</pre>
