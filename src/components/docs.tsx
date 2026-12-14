@@ -13,7 +13,8 @@ import {
 } from "fumadocs-ui/layouts/docs/page";
 import { Provider, type ProviderProps } from "@/components/provider";
 import { baseOptions } from "@/lib/layout.shared";
-import { areaIcon } from "@/components/area-icons";
+import { i18n } from "@/lib/i18n";
+import { CodeIcon, DocsIcon, PenIcon, QuestionIcon } from "@/components/area-icons";
 
 export interface DocsProps extends ProviderProps {
   tree: SerializedPageTree;
@@ -39,14 +40,38 @@ export function Docs({
   ...props
 }: DocsProps) {
   const data = useFumadocsLoader({ tree });
+  const ru = lang === "ru";
+  const prefix = lang === i18n.defaultLanguage ? "" : `/${lang}`;
+  const areaTabs = [
+    {
+      title: ru ? "Документация" : "Documentation",
+      description: ru ? "Руководства по мессенджеру" : "Guides for the messenger",
+      url: `${prefix}/docs`,
+      icon: <DocsIcon />,
+    },
+    {
+      title: ru ? "Разработчикам" : "Developers",
+      description: ru ? "Публичный API и справка" : "Public API and reference",
+      url: `${prefix}/docs/developers`,
+      icon: <CodeIcon />,
+    },
+    {
+      title: "FAQ",
+      description: ru ? "Короткие ответы на частые вопросы" : "Short answers to common questions",
+      url: `${prefix}/docs/faq`,
+      icon: <QuestionIcon />,
+    },
+    {
+      title: ru ? "Блог" : "Blog",
+      description: ru ? "Новости и заметки" : "News and notes",
+      url: `${prefix}/blog`,
+      icon: <PenIcon />,
+    },
+  ];
 
   return (
     <Provider lang={lang} {...props}>
-      <DocsLayout
-        {...baseOptions(lang)}
-        tree={data.tree}
-        tabs={{ transform: (option) => ({ ...option, icon: areaIcon(option.url) }) }}
-      >
+      <DocsLayout {...baseOptions(lang)} links={[]} tree={data.tree} tabs={areaTabs}>
         <DocsPage
           toc={toc}
           tableOfContent={{ style: 'clerk' }}

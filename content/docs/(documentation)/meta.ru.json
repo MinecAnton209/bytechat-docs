@@ -1,6 +1,12 @@
 {
   "title": "Документация",
-  "description": "Руководства по мессенджеру",
-  "root": true,
-  "pages": ["index", "chats", "groups", "guilds", "channels", "files", "statuses"]
+  "pages": [
+    "index",
+    "chats",
+    "groups",
+    "guilds",
+    "channels",
+    "files",
+    "statuses"
+  ]
 }

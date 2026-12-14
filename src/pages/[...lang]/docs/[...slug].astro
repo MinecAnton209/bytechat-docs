@@ -5,6 +5,7 @@ import Layout from "@/layouts/Layout.astro";
 import { i18n } from "@/lib/i18n";
 import { getPageImageUrl, gitConfig } from "@/lib/shared";
 import { source } from "@/lib/source";
+import type { Folder, PageTreeNode } from "fumadocs-core/page-tree";
 
 export const prerender = true;
 
@@ -28,7 +29,22 @@ type Props = InferGetStaticPropsType<typeof getStaticPaths>;
 
 const { lang, page } = Astro.props;
 const { body: Content, toc } = await page.data.load();
-const pageTree = await source.serializePageTree(source.getPageTree(lang));
+
+// The four areas are switched from the tabs dropdown, so the sidebar shows
+// only the area the current page belongs to instead of repeating the whole tree.
+// A folder has no `index` unless its meta sets `root`, so match by URL.
+const fullTree = source.getPageTree(lang);
+const containsUrl = (node: PageTreeNode, url: string): boolean =>
+  node.type === "folder"
+    ? (node.index?.url === url || node.children.some((child) => containsUrl(child, url)))
+    : node.type === "page" && node.url === url;
+const current = fullTree.children.find(
+  (node): node is Folder => node.type === "folder" && containsUrl(node, page.url),
+);
+const pageTree = await source.serializePageTree({
+  ...fullTree,
+  children: current ? current.children : fullTree.children,
+});
 const provider = { lang, pathname: Astro.url.pathname, params: Astro.params };
 ---
 

@@ -1,6 +1,12 @@
 {
   "title": "Documentation",
-  "description": "Guides for using the messenger",
-  "root": true,
-  "pages": ["index", "chats", "groups", "guilds", "channels", "files", "statuses"]
+  "pages": [
+    "index",
+    "chats",
+    "groups",
+    "guilds",
+    "channels",
+    "files",
+    "statuses"
+  ]
 }

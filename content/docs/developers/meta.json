@@ -1,6 +1,6 @@
 {
   "title": "Developers",
-  "description": "Public API and where the reference lives",
-  "root": true,
-  "pages": ["index"]
+  "pages": [
+    "index"
+  ]
 }
