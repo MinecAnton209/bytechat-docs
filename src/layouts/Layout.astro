@@ -1,6 +1,7 @@
 ---
 import { ClientRouter } from "astro:transitions";
 import { withBase } from "@/lib/base";
+import { appName } from "@/lib/shared";
 import "@/styles/global.css";
 
 interface Props {
@@ -11,6 +12,12 @@ interface Props {
 }
 
 const { lang, title, description, image } = Astro.props;
+const origin = Astro.site ?? Astro.url.origin;
+const pageTitle = title.includes(appName)
+  ? title
+  : `${title} · ${lang === "ru" ? `Документация ${appName}` : `${appName} Documentation`}`;
+const canonicalUrl = new URL(Astro.url.pathname, origin);
+const imageUrl = image ? new URL(image, origin) : undefined;
 ---
 
 <html lang={lang}>
@@ -18,9 +25,21 @@ const { lang, title, description, image } = Astro.props;
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="icon" type="image/svg+xml" href={withBase("/favicon.svg")} />
-    <title>{title}</title>
+    <title>{pageTitle}</title>
     {description && <meta name="description" content={description} />}
-    {image && <meta property="og:image" content={image} />}
+    <link rel="canonical" href={canonicalUrl} />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content={appName} />
+    <meta property="og:title" content={pageTitle} />
+    {description && <meta property="og:description" content={description} />}
+    <meta property="og:url" content={canonicalUrl} />
+    {imageUrl && <meta property="og:image" content={imageUrl} />}
+    {imageUrl && <meta property="og:image:width" content="1200" />}
+    {imageUrl && <meta property="og:image:height" content="630" />}
+    <meta name="twitter:card" content={imageUrl ? "summary_large_image" : "summary"} />
+    <meta name="twitter:title" content={pageTitle} />
+    {description && <meta name="twitter:description" content={description} />}
+    {imageUrl && <meta name="twitter:image" content={imageUrl} />}
     <ClientRouter />
   </head>
   <body class="flex flex-col min-h-screen">
