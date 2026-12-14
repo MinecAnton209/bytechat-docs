@@ -2,6 +2,8 @@
   "title": "Documentation",
   "pages": [
     "index",
+    "getting-started",
+    "passkeys",
     "chats",
     "groups",
     "guilds",

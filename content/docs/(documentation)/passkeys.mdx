@@ -1,0 +1,63 @@
+---
+title: Passkeys
+description: Sign in to ByteChat with your face, fingerprint or device PIN instead of an email code.
+---
+
+A passkey lets you sign in without typing a password or waiting for a code. It is the recommended way to protect a ByteChat account: create at least one, and a second one on another device.
+
+## What a passkey is, in plain words
+
+A passkey is a pair of keys:
+
+- the **private key** never leaves your device (phone, laptop or password manager);
+- the **public key** is stored on the ByteChat server.
+
+The two are mathematically linked: something signed by the private key can be checked with the public key, but the public key cannot recreate the private one. The server can verify you without ever holding your secret.
+
+```text
+Create a passkey
+
+your device                          ByteChat server
+-----------                          ---------------
+generate a key pair
+private key  (stays on device)
+public key   ---------------------->  stored
+
+Sign in
+
+your device                          ByteChat server
+-----------                          ---------------
+                                     sends a random challenge
+asks for face / fingerprint / PIN  <--
+signs the challenge with
+the private key
+signed answer  --------------------->  checks it with the public key
+                                     you are in
+```
+
+## Why create one
+
+- **Faster:** one confirmation instead of email, password and code.
+- **Safer:** there is nothing to type and nothing to phish. The key only answers ByteChat's own challenge.
+- **No lock-out:** the password still works in parallel, so a lost device is not a lost account.
+
+## Create a passkey
+
+1. Open **Settings → Security → Password and passkeys**.
+2. Under **Passkeys**, choose **Add a passkey**.
+3. Confirm with your face, fingerprint, device PIN or password manager.
+4. Give it a name you recognize. The default is "Passkey".
+
+Add one on each device you use. If one device is lost, the others still sign you in.
+
+## Sign in with a passkey
+
+On the sign-in screen choose **Sign in with a passkey** and confirm on your device. No email code is needed.
+
+## Remove a passkey
+
+**Settings → Security → Password and passkeys**, then delete the entry you no longer use. Do this for a device you sold or lost.
+
+## If you lose all your passkeys
+
+You are not locked out: sign in with your email, password and the code sent to your email, then add a new passkey.
