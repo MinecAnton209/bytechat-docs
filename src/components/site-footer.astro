@@ -1,0 +1,108 @@
+---
+import { appName, gitConfig } from '@/lib/shared';
+import { i18n } from '@/lib/i18n';
+
+interface Props {
+  lang: string;
+}
+
+const { lang } = Astro.props;
+const ru = lang === 'ru';
+const prefix = lang === i18n.defaultLanguage ? '' : `/${lang}`;
+const year = new Date().getFullYear();
+
+const copy = ru
+  ? {
+      tagline: 'Документация и заметки о мессенджере ByteChat.',
+      docs: 'Документация',
+      more: 'Ещё',
+      links: [
+        { label: 'Чаты', href: '/docs/chats' },
+        { label: 'Группы', href: '/docs/groups' },
+        { label: 'Гильдии', href: '/docs/guilds' },
+        { label: 'Каналы', href: '/docs/channels' },
+      ],
+      moreLinks: [
+        { label: 'FAQ', href: '/docs/faq' },
+        { label: 'Разработчикам', href: '/docs/developers' },
+        { label: 'Блог', href: '/blog' },
+        { label: 'RSS', href: '/rss.xml' },
+      ],
+      built: 'Сделано на Astro и Fumadocs.',
+      source: 'Исходники',
+    }
+  : {
+      tagline: 'Documentation and notes for the ByteChat messenger.',
+      docs: 'Documentation',
+      more: 'More',
+      links: [
+        { label: 'Chats', href: '/docs/chats' },
+        { label: 'Groups', href: '/docs/groups' },
+        { label: 'Guilds', href: '/docs/guilds' },
+        { label: 'Channels', href: '/docs/channels' },
+      ],
+      moreLinks: [
+        { label: 'FAQ', href: '/docs/faq' },
+        { label: 'Developers', href: '/docs/developers' },
+        { label: 'Blog', href: '/blog' },
+        { label: 'RSS', href: '/rss.xml' },
+      ],
+      built: 'Built with Astro and Fumadocs.',
+      source: 'Source',
+    };
+---
+
+<footer class="border-t border-fd-border">
+  <div class="mx-auto w-full max-w-5xl px-5 py-12 sm:px-8">
+    <div class="grid gap-10 sm:grid-cols-2 md:grid-cols-[1.6fr_1fr_1fr]">
+      <div>
+        <a href={`${prefix}/`} class="flex items-center gap-3">
+          <img src="/favicon.svg" alt="" width="28" height="28" class="rounded-md" />
+          <span class="font-editorial text-2xl tracking-tight">{appName}</span>
+        </a>
+        <p class="mt-3 max-w-xs text-sm text-fd-muted-foreground">{copy.tagline}</p>
+      </div>
+
+      <nav aria-label={copy.docs}>
+        <p class="text-xs tracking-wide text-fd-muted-foreground uppercase">{copy.docs}</p>
+        <ul class="mt-3 flex flex-col gap-2 text-sm">
+          {
+            copy.links.map((link) => (
+              <li>
+                <a href={`${prefix}${link.href}`} class="hover:text-fd-primary">
+                  {link.label}
+                </a>
+              </li>
+            ))
+          }
+        </ul>
+      </nav>
+
+      <nav aria-label={copy.more}>
+        <p class="text-xs tracking-wide text-fd-muted-foreground uppercase">{copy.more}</p>
+        <ul class="mt-3 flex flex-col gap-2 text-sm">
+          {
+            copy.moreLinks.map((link) => (
+              <li>
+                <a href={`${prefix}${link.href}`} class="hover:text-fd-primary">
+                  {link.label}
+                </a>
+              </li>
+            ))
+          }
+          <li>
+            <a
+              href={`https://github.com/${gitConfig.user}/${gitConfig.repo}`}
+              class="hover:text-fd-primary"
+            >{copy.source}</a>
+          </li>
+        </ul>
+      </nav>
+    </div>
+
+    <div class="mt-10 flex flex-col gap-3 border-t border-fd-border pt-6 text-xs text-fd-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+      <p>© {year} {appName}. {copy.built}</p>
+      <slot />
+    </div>
+  </div>
+</footer>
