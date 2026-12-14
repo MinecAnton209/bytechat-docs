@@ -1,4 +1,4 @@
 {
   "title": "Аккаунт",
-  "pages": ["passkeys", "statuses"]
+  "pages": ["passkeys", "password", "sessions", "blocked-users", "privacy", "statuses"]
 }
