@@ -1,6 +1,7 @@
 ---
 import Layout from '@/layouts/Layout.astro';
 import { Home } from '@/components/home';
+import BlogSubscribe from '@/components/blog-subscribe.astro';
 import SiteFooter from '@/components/site-footer.astro';
 
 interface Props {
@@ -16,6 +17,7 @@ const { lang, title, description } = Astro.props;
   <Home client:idle lang={lang} pathname={Astro.url.pathname} params={Astro.params} hideLanguageSwitch>
     <main class="mx-auto w-full max-w-3xl flex-1 px-5 pb-24 pt-10 sm:px-8 sm:pt-16">
       <slot />
+      <BlogSubscribe lang={lang} />
     </main>
     <SiteFooter lang={lang} />
   </Home>

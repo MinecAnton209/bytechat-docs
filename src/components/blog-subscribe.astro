@@ -1,0 +1,165 @@
+---
+interface Props {
+  lang: string;
+}
+
+const { lang } = Astro.props;
+const appId = import.meta.env.PUBLIC_ONESIGNAL_APP_ID;
+
+const copy =
+  lang === "ru"
+    ? {
+        title: "Новые посты через push-уведомления",
+        hint: "Одно уведомление о новом посте. Без аккаунта и почты.",
+        enable: "Включить уведомления",
+        disable: "Выключить уведомления",
+        blocked: "Уведомления заблокированы в настройках браузера.",
+        unsupported: "Этот браузер не поддерживает push-уведомления.",
+        ios: "На iPhone и iPad сначала добавь сайт на экран «Домой» (iOS 16.4+).",
+      }
+    : {
+        title: "New posts as push notifications",
+        hint: "One notification when a post is published. No account, no email.",
+        enable: "Turn on notifications",
+        disable: "Turn off notifications",
+        blocked: "Notifications are blocked in your browser settings.",
+        unsupported: "This browser does not support push notifications.",
+        ios: "On iPhone and iPad, add this site to the Home Screen first (iOS 16.4+).",
+      };
+---
+
+{
+  appId && (
+    <section
+      class="mt-10 flex flex-col gap-3 rounded-md border border-fd-border bg-fd-card/40 p-4"
+      data-push
+      data-app-id={appId}
+      data-enable={copy.enable}
+      data-disable={copy.disable}
+      data-blocked={copy.blocked}
+      data-unsupported={copy.unsupported}
+      aria-label={copy.title}
+    >
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p class="text-sm font-medium">{copy.title}</p>
+          <p class="text-sm text-fd-muted-foreground" data-push-status aria-live="polite">
+            {copy.hint}
+          </p>
+        </div>
+        <button
+          type="button"
+          class="cursor-pointer rounded-md border border-fd-border bg-fd-background/50 px-3 py-1.5 text-sm font-medium backdrop-blur-sm transition-colors hover:bg-fd-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-ring disabled:cursor-not-allowed disabled:opacity-60"
+          data-push-toggle
+          hidden
+        >
+          {copy.enable}
+        </button>
+      </div>
+      <p class="text-xs text-fd-muted-foreground">{copy.ios}</p>
+    </section>
+  )
+}
+
+<script>
+  type OneSignalSdk = {
+    init(options: Record<string, unknown>): Promise<void>;
+    Notifications: {
+      permission: boolean;
+      requestPermission(): Promise<boolean>;
+      addEventListener(event: "permissionChange", callback: (permission: boolean) => void): void;
+    };
+    User: {
+      PushSubscription: {
+        optedIn: boolean;
+        optIn(): Promise<void>;
+        optOut(): Promise<void>;
+        addEventListener(event: "change", callback: () => void): void;
+      };
+    };
+  };
+
+  let sdkReady: Promise<OneSignalSdk> | null = null;
+
+  function loadSdk(appId: string): Promise<OneSignalSdk> {
+    if (sdkReady) return sdkReady;
+
+    sdkReady = new Promise((resolve) => {
+      const win = window as unknown as {
+        OneSignalDeferred?: ((sdk: OneSignalSdk) => void)[];
+      };
+      win.OneSignalDeferred ??= [];
+      win.OneSignalDeferred.push(async (sdk) => {
+        await sdk.init({
+          appId,
+          autoResubscribe: true,
+          notifyButton: { enable: false },
+          promptOptions: { slidedown: { prompts: [{ type: "push", autoPrompt: false }] } },
+          allowLocalhostAsSecureOrigin: location.hostname === "localhost",
+        });
+        resolve(sdk);
+      });
+
+      if (!document.querySelector("script[data-onesignal]")) {
+        const script = document.createElement("script");
+        script.src = "https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js";
+        script.defer = true;
+        script.dataset.onesignal = "";
+        document.head.append(script);
+      }
+    });
+
+    return sdkReady;
+  }
+
+  async function setup() {
+    const root = document.querySelector<HTMLElement>("[data-push]");
+    if (!root || root.dataset.pushReady) return;
+    root.dataset.pushReady = "true";
+
+    const toggle = root.querySelector<HTMLButtonElement>("[data-push-toggle]");
+    const status = root.querySelector<HTMLElement>("[data-push-status]");
+    if (!toggle || !status) return;
+
+    const sdk = await loadSdk(root.dataset.appId ?? "");
+
+    const render = () => {
+      if (!("Notification" in window)) {
+        status.textContent = root.dataset.unsupported ?? "";
+        toggle.hidden = true;
+        return;
+      }
+      if (!sdk.Notifications.permission && Notification.permission === "denied") {
+        status.textContent = root.dataset.blocked ?? "";
+        toggle.hidden = true;
+        return;
+      }
+      toggle.hidden = false;
+      toggle.textContent =
+        sdk.User.PushSubscription.optedIn
+          ? (root.dataset.disable ?? "")
+          : (root.dataset.enable ?? "");
+    };
+
+    toggle.addEventListener("click", async () => {
+      toggle.disabled = true;
+      try {
+        if (sdk.User.PushSubscription.optedIn) {
+          await sdk.User.PushSubscription.optOut();
+        } else if (await sdk.Notifications.requestPermission()) {
+          await sdk.User.PushSubscription.optIn();
+        }
+      } finally {
+        toggle.disabled = false;
+        render();
+      }
+    });
+
+    sdk.Notifications.addEventListener("permissionChange", render);
+    sdk.User.PushSubscription.addEventListener("change", render);
+    render();
+  }
+
+  document.addEventListener("astro:page-load", setup);
+  void setup();
+</script>
